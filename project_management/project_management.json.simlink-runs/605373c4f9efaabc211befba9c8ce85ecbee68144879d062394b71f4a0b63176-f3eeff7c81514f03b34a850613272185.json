@@ -1,0 +1,97 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-013",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_IncorrectLength_NRC13",
+      "requirements": [
+        "29",
+        "69"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench with a physical-addressing ISO-TP tester. No security unlock. The test VIN 1M8GDM9AXKP042788 is already stored.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$22 $F1 $90\n2. Send a physically addressed UDS request:\n\n$2E $F1 $90\n3. Send a physically addressed UDS request:\n\n$22 $F1 $90\n4. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38\n5. Send a physically addressed UDS request:\n\n$22 $F1 $90\n6. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38 $30\n7. Send a physically addressed UDS request:\n\n$22 $F1 $90",
+      "expected": "1. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n2. Expect negative response:\n\n$7F $2E $13\n3. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n4. Expect negative response:\n\n$7F $2E $13\n5. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n6. Expect negative response:\n\n$7F $2E $13\n7. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Confirm the stored VIN precondition",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a write without data",
+          "request": "2E F1 90",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the prior VIN was retained",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a VIN missing its final byte",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the prior VIN was retained",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a VIN with an extra ASCII zero",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38 30",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the prior VIN was retained",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Failed",
+  "detail": "UDS response differs from the expected bytes.",
+  "started_at": "2026-12-06T09:33:54.049701+00:00",
+  "finished_at": "2026-12-06T09:33:54.099892+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Confirm the stored VIN precondition",
+      "action": "uds",
+      "status": "Failed",
+      "started_at": "2026-12-06T09:33:54.049701+00:00",
+      "finished_at": "2026-12-06T09:33:54.099892+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "UDS response differs from the expected bytes."
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-004",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF151_ReadOnly_NRC31",
+      "requirements": [
+        "9",
+        "36"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$2E $F1 $51 $00\n3. Send a physically addressed UDS request:\n\n$2E $F1 $51\n4. Send a physically addressed UDS request:\n\n$10 $03\n5. Send a physically addressed UDS request:\n\n$2E $F1 $51 $00\n6. Send a physically addressed UDS request:\n\n$2E $F1 $51",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $2E $31\n3. Expect negative response:\n\n$7F $2E $13\n4. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n5. Expect negative response:\n\n$7F $2E $31\n6. Expect negative response:\n\n$7F $2E $13",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject F151 write with data",
+          "request": "2E F1 51 00",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Reject F151 write without data",
+          "request": "2E F1 51",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject F151 write with data",
+          "request": "2E F1 51 00",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Reject F151 write without data",
+          "request": "2E F1 51",
+          "expected": "7F 2E 13"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-06T09:33:06.002320+00:00",
+  "finished_at": "2026-12-06T09:33:06.346592+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:06.002320+00:00",
+      "finished_at": "2026-12-06T09:33:06.051717+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject F151 write with data",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:06.051717+00:00",
+      "finished_at": "2026-12-06T09:33:06.148070+00:00",
+      "request": "2E F1 51 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject F151 write without data",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:06.148070+00:00",
+      "finished_at": "2026-12-06T09:33:06.198288+00:00",
+      "request": "2E F1 51",
+      "expected": "7F 2E 13",
+      "actual": "7F 2E 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:06.198288+00:00",
+      "finished_at": "2026-12-06T09:33:06.247247+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Reject F151 write with data",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:06.247247+00:00",
+      "finished_at": "2026-12-06T09:33:06.297197+00:00",
+      "request": "2E F1 51 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 6,
+      "title": "Reject F151 write without data",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:06.297197+00:00",
+      "finished_at": "2026-12-06T09:33:06.346592+00:00",
+      "request": "2E F1 51",
+      "expected": "7F 2E 13",
+      "actual": "7F 2E 13",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

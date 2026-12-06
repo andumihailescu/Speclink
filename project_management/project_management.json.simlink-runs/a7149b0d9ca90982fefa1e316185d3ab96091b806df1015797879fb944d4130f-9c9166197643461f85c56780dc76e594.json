@@ -1,0 +1,83 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-002",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID22_DIDF151_SoftwareVersion_PositiveResponse",
+      "requirements": [
+        "5",
+        "6",
+        "1",
+        "2",
+        "3",
+        "7"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench. Establish Extended Session (0x03), confirm its positive response and perform the read before session timeout. Do not unlock security. Record expected version fields from the firmware build metadata.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$22 $F1 $51",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$62 $F1 $51 $major $minor $patch ?? ??\n\nThe response contains eight UDS bytes. The major, minor and patch bytes match the selected software build. CW and CY are captured without checking their values.",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the selected software version and F151 response length",
+          "request": "22 F1 51",
+          "expected": "62 F1 51 $major $minor $patch ?? ??"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-06T09:32:35.762880+00:00",
+  "finished_at": "2026-12-06T09:32:35.846211+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:32:35.762880+00:00",
+      "finished_at": "2026-12-06T09:32:35.796620+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Verify the selected software version and F151 response length",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:32:35.796620+00:00",
+      "finished_at": "2026-12-06T09:32:35.846211+00:00",
+      "request": "22 F1 51",
+      "expected": "62 F1 51 01 00 01 ?? ??",
+      "actual": "62 F1 51 01 00 01 31 1A",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

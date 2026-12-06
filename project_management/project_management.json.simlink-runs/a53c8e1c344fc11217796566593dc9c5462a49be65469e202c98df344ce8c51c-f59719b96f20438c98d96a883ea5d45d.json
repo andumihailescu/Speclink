@@ -1,0 +1,327 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-006",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID3E_SessionKeepalive_PositiveResponse",
+      "requirements": [
+        "17",
+        "119",
+        "120",
+        "121"
+      ],
+      "preconditions": "Use the selected ECU on an isolated diagnostic bench with periodic TesterPresent off. No other tester may send requests during the timed steps.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$22 $F1 $86\n3. Wait 3,200 ms before sending TesterPresent.\n4. Send a physically addressed UDS request:\n\n$3E $80\n5. Wait 1,400 ms before the original S3 deadline check.\n6. Send a physically addressed UDS request:\n\n$22 $F1 $86\n7. Wait 5,200 ms with TesterPresent off.\n8. Send a physically addressed UDS request:\n\n$22 $F1 $86\n9. Send a physically addressed UDS request:\n\n$10 $03\n10. Send a physically addressed UDS request:\n\n$22 $F1 $86\n11. Wait 3,200 ms before sending TesterPresent.\n12. Send a physically addressed UDS request:\n\n$3E $00\n13. Wait 2,200 ms before the original S3 deadline check.\n14. Send a physically addressed UDS request:\n\n$22 $F1 $86\n15. Wait 5,200 ms with TesterPresent off.\n16. Send a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$62 $F1 $86 $03\n3. The specified wait elapses.\n4. Expect no response.\n5. The specified wait elapses.\n6. Expect positive response:\n\n$62 $F1 $86 $03\n\nCheck the request timestamp against the original S3 deadline.\n7. The specified wait elapses.\n8. Expect positive response:\n\n$62 $F1 $86 $01\n9. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n10. Expect positive response:\n\n$62 $F1 $86 $03\n11. The specified wait elapses.\n12. Expect positive response:\n\n$7E $00\n13. The specified wait elapses.\n14. Expect positive response:\n\n$62 $F1 $86 $03\n\nCheck the request timestamp against the original S3 deadline.\n15. The specified wait elapses.\n16. Expect positive response:\n\n$62 $F1 $86 $01",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session before waiting",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "wait",
+          "title": "Wait 3.2 s before sending TesterPresent",
+          "duration_ms": 3200
+        },
+        {
+          "action": "uds",
+          "title": "Refresh the extended session with suppression",
+          "request": "3E 80",
+          "expected": "No response"
+        },
+        {
+          "action": "wait",
+          "title": "Pass the original 5.1 s S3 deadline",
+          "duration_ms": 1400
+        },
+        {
+          "action": "uds",
+          "title": "Verify TesterPresent kept session 03 active",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "wait",
+          "title": "Wait for S3 expiry with TesterPresent off",
+          "duration_ms": 5200
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 01",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 01"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "wait",
+          "title": "Wait 3.2 s before sending TesterPresent",
+          "duration_ms": 3200
+        },
+        {
+          "action": "uds",
+          "title": "Refresh the extended session with a positive response",
+          "request": "3E 00",
+          "expected": "7E 00"
+        },
+        {
+          "action": "wait",
+          "title": "Pass the original 5.1 s S3 deadline",
+          "duration_ms": 2200
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "wait",
+          "title": "Wait for S3 expiry with TesterPresent off",
+          "duration_ms": 5200
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 01",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 01"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-06T09:33:30.316085+00:00",
+  "finished_at": "2026-12-06T09:33:52.348266+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:30.316085+00:00",
+      "finished_at": "2026-12-06T09:33:30.365485+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Verify active session before waiting",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:30.365485+00:00",
+      "finished_at": "2026-12-06T09:33:30.431127+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Wait 3.2 s before sending TesterPresent",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:30.431127+00:00",
+      "finished_at": "2026-12-06T09:33:33.665035+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 4,
+      "title": "Refresh the extended session with suppression",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:33.665035+00:00",
+      "finished_at": "2026-12-06T09:33:34.706394+00:00",
+      "request": "3E 80",
+      "expected": "No response",
+      "actual": "No response",
+      "detail": "No reply observed. Positive response suppression was requested."
+    },
+    {
+      "number": 5,
+      "title": "Pass the original 5.1 s S3 deadline",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:34.706394+00:00",
+      "finished_at": "2026-12-06T09:33:36.115711+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 6,
+      "title": "Verify TesterPresent kept session 03 active",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:36.115711+00:00",
+      "finished_at": "2026-12-06T09:33:36.164946+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Wait for S3 expiry with TesterPresent off",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:36.164946+00:00",
+      "finished_at": "2026-12-06T09:33:41.366436+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 8,
+      "title": "Verify active session 01",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:41.366436+00:00",
+      "finished_at": "2026-12-06T09:33:41.415687+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 01",
+      "actual": "62 F1 86 01",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 9,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:41.415687+00:00",
+      "finished_at": "2026-12-06T09:33:41.465260+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 10,
+      "title": "Verify active session 03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:41.465260+00:00",
+      "finished_at": "2026-12-06T09:33:41.545908+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 11,
+      "title": "Wait 3.2 s before sending TesterPresent",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:41.545908+00:00",
+      "finished_at": "2026-12-06T09:33:44.785025+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 12,
+      "title": "Refresh the extended session with a positive response",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:44.785025+00:00",
+      "finished_at": "2026-12-06T09:33:44.834020+00:00",
+      "request": "3E 00",
+      "expected": "7E 00",
+      "actual": "7E 00",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 13,
+      "title": "Pass the original 5.1 s S3 deadline",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:44.834020+00:00",
+      "finished_at": "2026-12-06T09:33:47.037609+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 14,
+      "title": "Verify active session 03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:47.037609+00:00",
+      "finished_at": "2026-12-06T09:33:47.086692+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 15,
+      "title": "Wait for S3 expiry with TesterPresent off",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:47.086692+00:00",
+      "finished_at": "2026-12-06T09:33:52.299058+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 16,
+      "title": "Verify active session 01",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.299058+00:00",
+      "finished_at": "2026-12-06T09:33:52.348266+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 01",
+      "actual": "62 F1 86 01",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

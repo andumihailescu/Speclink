@@ -1,0 +1,114 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-003",
+      "revision": 9,
+      "title": "SWRT_SENS_DIAG_SID22_DIDF151_IncorrectLength_NRC13",
+      "requirements": [
+        "8"
+      ],
+      "preconditions": "The selected ECU is in Default Session.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$22 $F1\n3. Send a physically addressed UDS request:\n\n$22 $F1 $51 $00\n4. Send a physically addressed UDS request:\n\n$22 $F1 $51 $F1 $51",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $22 $13\n3. Expect negative response:\n\n$7F $22 $13\n4. Expect negative response:\n\n$7F $22 $13",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a truncated DID",
+          "request": "22 F1",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject an extra request byte",
+          "request": "22 F1 51 00",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a second DID",
+          "request": "22 F1 51 F1 51",
+          "expected": "7F 22 13"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-06T09:33:05.721566+00:00",
+  "finished_at": "2026-12-06T09:33:06.002320+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:05.721566+00:00",
+      "finished_at": "2026-12-06T09:33:05.806888+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject a truncated DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:05.806888+00:00",
+      "finished_at": "2026-12-06T09:33:05.887417+00:00",
+      "request": "22 F1",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject an extra request byte",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:05.887417+00:00",
+      "finished_at": "2026-12-06T09:33:05.952495+00:00",
+      "request": "22 F1 51 00",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Reject a second DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:05.952495+00:00",
+      "finished_at": "2026-12-06T09:33:06.002320+00:00",
+      "request": "22 F1 51 F1 51",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

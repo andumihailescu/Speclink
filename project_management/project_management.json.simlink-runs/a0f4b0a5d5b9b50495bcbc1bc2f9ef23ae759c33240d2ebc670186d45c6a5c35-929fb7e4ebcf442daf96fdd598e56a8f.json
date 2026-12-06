@@ -1,0 +1,134 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-008",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF186_ReadOnly_NRC31",
+      "requirements": [
+        "20",
+        "46",
+        "47"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench with a physical-addressing ISO-TP tester. No security unlock.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$2E $F1 $86 $01\n3. Send a physically addressed UDS request:\n\n$22 $F1 $86\n4. Send a physically addressed UDS request:\n\n$2E $F1 $86\n5. Send a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $2E $31\n3. Expect positive response:\n\n$62 $F1 $86 $03\n4. Expect negative response:\n\n$7F $2E $13\n5. Expect positive response:\n\n$62 $F1 $86 $03",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject F186 write with data",
+          "request": "2E F1 86 01",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "uds",
+          "title": "Reject F186 write without data",
+          "request": "2E F1 86",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-06T09:33:52.489110+00:00",
+  "finished_at": "2026-12-06T09:33:52.824455+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.489110+00:00",
+      "finished_at": "2026-12-06T09:33:52.579657+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject F186 write with data",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.579657+00:00",
+      "finished_at": "2026-12-06T09:33:52.660255+00:00",
+      "request": "2E F1 86 01",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Verify active session 03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.660255+00:00",
+      "finished_at": "2026-12-06T09:33:52.725864+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Reject F186 write without data",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.725864+00:00",
+      "finished_at": "2026-12-06T09:33:52.775146+00:00",
+      "request": "2E F1 86",
+      "expected": "7F 2E 13",
+      "actual": "7F 2E 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Verify active session 03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.775146+00:00",
+      "finished_at": "2026-12-06T09:33:52.824455+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

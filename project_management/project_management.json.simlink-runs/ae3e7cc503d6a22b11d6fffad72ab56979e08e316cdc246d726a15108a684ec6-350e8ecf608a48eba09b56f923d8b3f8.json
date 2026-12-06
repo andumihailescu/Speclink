@@ -1,0 +1,96 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-007",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID22_DIDF186_IncorrectLength_NRC13",
+      "requirements": [
+        "19"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench with a physical-addressing ISO-TP tester. No security unlock.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$22 $F1\n2. Send a physically addressed UDS request:\n\n$22 $F1 $86 $00\n3. Send a physically addressed UDS request:\n\n$22 $F1 $86 $F1 $51",
+      "expected": "1. Expect negative response:\n\n$7F $22 $13\n2. Expect negative response:\n\n$7F $22 $13\n3. Expect negative response:\n\n$7F $22 $13",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Reject a truncated DID",
+          "request": "22 F1",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject an extra request byte",
+          "request": "22 F1 86 00",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a second DID",
+          "request": "22 F1 86 F1 51",
+          "expected": "7F 22 13"
+        }
+      ]
+    }
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-06T09:33:52.348266+00:00",
+  "finished_at": "2026-12-06T09:33:52.489110+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Reject a truncated DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.348266+00:00",
+      "finished_at": "2026-12-06T09:33:52.397930+00:00",
+      "request": "22 F1",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject an extra request byte",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.397930+00:00",
+      "finished_at": "2026-12-06T09:33:52.463294+00:00",
+      "request": "22 F1 86 00",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject a second DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-06T09:33:52.463294+00:00",
+      "finished_at": "2026-12-06T09:33:52.489110+00:00",
+      "request": "22 F1 86 F1 51",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    }
+  ]
+}
