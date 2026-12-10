@@ -2,9 +2,69 @@
 
 from math import ceil
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPersistentModelIndex, Qt
 from PySide6.QtGui import QAbstractTextDocumentLayout, QColor, QPalette, QTextDocument, QTextOption
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
+from PySide6.QtWidgets import (QAbstractItemDelegate, QApplication, QComboBox, QHeaderView, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem)
+
+from .model import COLUMNS
+
+
+STATE_COLUMN = next(index for index, (field, _) in enumerate(COLUMNS) if field == "state")
+CHECK_COLUMN = len(COLUMNS)
+VARIANTS_COLUMN = next(index for index, (field, _) in enumerate(COLUMNS) if field == "project_variants")
+
+
+class CheckRangeTable(QTableWidget):
+    def __init__(self, columns, check_column):
+        super().__init__(0, columns)
+        self._check_column = check_column
+        self._check_anchor = QPersistentModelIndex()
+
+    def mouseReleaseEvent(self, event):
+        index = QPersistentModelIndex(self.indexAt(event.position().toPoint()))
+        before = index.data(Qt.ItemDataRole.CheckStateRole)
+        super().mouseReleaseEvent(event)
+        if (event.button() != Qt.MouseButton.LeftButton or index.column() != self._check_column
+                or before is None or before == index.data(Qt.ItemDataRole.CheckStateRole)):
+            return
+
+        anchor = self._check_anchor
+        if (not event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                or not anchor.isValid() or self.isRowHidden(anchor.row())):
+            self._check_anchor = index
+            return
+
+        state = self.item(anchor.row(), self._check_column).checkState()
+        start, end = sorted((anchor.row(), index.row()))
+        for row in range(start, end + 1):
+            item = self.item(row, self._check_column)
+            if item is not None and not self.isRowHidden(row) and item.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+                item.setCheckState(state)
+
+
+def position_requirement_check_column(table):
+    header = table.horizontalHeader()
+    header.moveSection(header.visualIndex(CHECK_COLUMN), 0)
+    header.setSectionResizeMode(CHECK_COLUMN, QHeaderView.ResizeMode.Fixed)
+    table.setColumnWidth(CHECK_COLUMN, 34)
+
+
+def requirement_checkbox(identifier, checked_ids):
+    item = QTableWidgetItem()
+    item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+    item.setToolTip(f"Select entry {identifier}")
+    item.setData(Qt.ItemDataRole.UserRole, identifier)
+    item.setCheckState(Qt.CheckState.Checked if identifier in checked_ids else Qt.CheckState.Unchecked)
+    return item
+
+
+def update_requirement_check(item, checked_ids):
+    identifier = item.data(Qt.ItemDataRole.UserRole)
+    if item.checkState() == Qt.CheckState.Checked:
+        checked_ids.add(identifier)
+    else:
+        checked_ids.discard(identifier)
 
 
 class WrappedRequirementDelegate(QStyledItemDelegate):
@@ -67,3 +127,48 @@ class WrappedRequirementDelegate(QStyledItemDelegate):
         painter.translate(area.x(), area.y() + max(0, (area.height() - document.size().height()) / 2))
         document.documentLayout().draw(painter, context)
         painter.restore()
+
+
+class RequirementsDelegate(WrappedRequirementDelegate):
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if index.column() == VARIANTS_COLUMN:
+            inherited_variants = index.data(Qt.ItemDataRole.UserRole)
+            if inherited_variants and not option.text.strip():
+                option.text = inherited_variants
+                option.font.setItalic(True)
+
+
+class ChoiceEditor(RequirementsDelegate):
+    def __init__(self, choices, parent):
+        super().__init__(parent)
+        self.choices = choices
+
+    def createEditor(self, parent, option, index):
+        editor = QComboBox(parent)
+        choices = index.data(Qt.ItemDataRole.UserRole) or self.choices
+        editor.addItems(choices)
+
+        def accept():
+            self.commitData.emit(editor)
+            self.closeEditor.emit(editor, QAbstractItemDelegate.EndEditHint.NoHint)
+
+        editor.activated.connect(accept)
+        return editor
+
+    def setEditorData(self, editor, index):
+        editor.setCurrentText(index.data(Qt.ItemDataRole.EditRole))
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.currentText(), Qt.ItemDataRole.EditRole)
+
+
+def open_state_dropdown(table, row, column):
+    if column != STATE_COLUMN:
+        return
+    item = table.item(row, column)
+    if item is not None and item.flags() & Qt.ItemFlag.ItemIsEditable:
+        table.editItem(item)
+        editor = QApplication.focusWidget()
+        if isinstance(editor, QComboBox) and editor.parent() is table.viewport():
+            editor.showPopup()

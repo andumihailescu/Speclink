@@ -12,60 +12,35 @@ from PySide6.QtWidgets import (
     QAbstractItemDelegate, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-    QPlainTextEdit, QSplitter, QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QToolButton,
+    QPlainTextEdit, QSplitter, QStackedWidget, QTabBar, QTabWidget, QTableWidget, QTableWidgetItem, QToolButton,
     QVBoxLayout, QWidget,
 )
 from qt_material import apply_stylesheet
 
-from .communication_gui import CommunicationWorkspace
-from .engineering import (PROJECTS, did_in_project, did_supports_service, format_rows, linked_test_ids,
-                          requirement_projects, service_codes)
+from .communication_gui import TopicRequirementsWorkspace
+from .engineering import (PROJECTS, case_content_locked, case_projects, did_in_project, did_supports_service,
+                          format_rows, linked_test_ids, requirement_projects, requirement_variant_index, service_codes)
 from .engineering_gui import EngineeringWorkspace, LinkedTestCell
 from .icons import ACCENT, APP_ICON, action_button, action_icon, style_technical_input, technical_data_font
 from .model import (
-    COLUMNS, FORMAT_COLUMNS,
+    COLUMNS, DID_REQUIREMENT_CONTEXT, FORMAT_COLUMNS,
     SCHEMA_VERSION, STATES, TYPES, WORKING_PROJECT_PATH,
-    atomic_write, blank_did, blank_requirement, csv_export, format_table, load_project,
-    markdown_export, next_requirement_id, save_project, validate_project,
+    atomic_write, blank_did, blank_requirement, change_requirement_state, csv_export, format_table, load_project,
+    markdown_export, next_requirement_id, protected_requirement_ids, released_requirement_ids,
+    requirement_state_choices, save_project,
+    validate_project,
 )
-from .requirement_cells import WrappedRequirementDelegate
-
-
-class RequirementsDelegate(WrappedRequirementDelegate):
-    def initStyleOption(self, option, index):
-        super().initStyleOption(option, index)
-        inherited_variants = index.data(Qt.ItemDataRole.UserRole)
-        if inherited_variants and not option.text.strip():
-            option.text = inherited_variants
-            option.font.setItalic(True)
-
-
-class ChoiceEditor(RequirementsDelegate):
-    def __init__(self, choices, parent):
-        super().__init__(parent)
-        self.choices = choices
-
-    def createEditor(self, parent, option, index):
-        editor = QComboBox(parent)
-        editor.addItems(self.choices)
-
-        def accept():
-            self.commitData.emit(editor)
-            self.closeEditor.emit(editor, QAbstractItemDelegate.EndEditHint.NoHint)
-
-        editor.activated.connect(accept)
-        return editor
-
-    def setEditorData(self, editor, index):
-        editor.setCurrentText(index.data(Qt.ItemDataRole.EditRole))
-
-    def setModelData(self, editor, model, index):
-        model.setData(index, editor.currentText(), Qt.ItemDataRole.EditRole)
+from .requirement_cells import (CHECK_COLUMN, STATE_COLUMN, CheckRangeTable, ChoiceEditor, RequirementsDelegate,
+                                open_state_dropdown,
+                                position_requirement_check_column, requirement_checkbox, update_requirement_check)
+from .requirement_images import RequirementContentsPreview, RequirementImagesDialog
+from .requirement_review_gui import RequirementReviewDialog
 
 
 class RequirementsWindow(QMainWindow):
-    def __init__(self, project_path=WORKING_PROJECT_PATH):
+    def __init__(self, project_path=WORKING_PROJECT_PATH, *, settings=None):
         super().__init__()
+        self.settings = settings
         self.setWindowIcon(QIcon(str(APP_ICON)))
         self.resize(1450, 850)
         self.setMinimumSize(1000, 650)
@@ -78,6 +53,8 @@ class RequirementsWindow(QMainWindow):
             self.project = {"schema_version": SCHEMA_VERSION, "title": "Diagnostic requirements", "dids": [], "history": []}
             startup_message = f"Could not open {project_path}. {error}"
         self.baseline = copy.deepcopy(self.project)
+        self.deleted_requirement_ids = set()
+        self.deleted_case_ids = set()
         self.dirty = False
         self.active_index = None
         self.checked_entry_ids = set()
@@ -108,6 +85,10 @@ class RequirementsWindow(QMainWindow):
             self.file_menu.addAction(action)
             if shortcut:
                 self.addAction(action)
+        self.refresh_button = action_button(
+            "Refresh project", "renew", "Reload the open project from disk.", family="carbon")
+        self.refresh_button.setFixedHeight(27)
+        self.refresh_button.clicked.connect(self.refresh_project)
         self.project_controls = QWidget()
         project_row = QHBoxLayout(self.project_controls)
         project_row.setContentsMargins(0, 0, 0, 0)
@@ -134,19 +115,44 @@ class RequirementsWindow(QMainWindow):
         self.workspaces = QTabWidget()
         self.main_views.addWidget(self.workspaces)
         layout.addWidget(self.main_views, 1)
-        requirements_workspace = QWidget()
-        rails = QHBoxLayout(requirements_workspace)
+        self.requirements_workspace = QWidget()
+        workspace_layout = QVBoxLayout(self.requirements_workspace)
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        workspace_layout.setSpacing(2)
+        self.diagnostic_tabs = QTabBar()
+        self.diagnostic_tabs.setExpanding(False)
+        self.diagnostic_tabs.addTab("DIDs")
+        self.diagnostic_tabs.addTab("SIDS")
+        workspace_layout.addWidget(self.diagnostic_tabs, 0, Qt.AlignmentFlag.AlignLeft)
+        workspace_body = QHBoxLayout()
+        workspace_body.setSpacing(2)
+        workspace_layout.addLayout(workspace_body, 1)
+        self.requirements_splitter = QSplitter()
+        self.requirements_navigators = QStackedWidget()
+        self.catalog_toggle = self._panel_toggle(
+            self.requirements_navigators, "requirements navigator", True, Qt.ArrowType.LeftArrow)
+        workspace_body.addWidget(self.catalog_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+        workspace_body.addWidget(self.requirements_splitter, 1)
+        self.requirements_splitter.addWidget(self.requirements_navigators)
+        self.workspaces.addTab(self.requirements_workspace, "Requirements")
+
+        did_workspace = QWidget()
+        rails = QHBoxLayout(did_workspace)
         rails.setContentsMargins(0, 0, 0, 0)
         rails.setSpacing(2)
         splitter = QSplitter()
         self.requirements_views = QStackedWidget()
-        self.requirements_views.addWidget(requirements_workspace)
-        self.workspaces.addTab(self.requirements_views, "Requirements")
-        navigator = QWidget()
-        nav = QVBoxLayout(navigator)
+        self.diagnostic_requirements = QStackedWidget()
+        self.diagnostic_requirements.addWidget(did_workspace)
+        self.requirements_views.addWidget(self.diagnostic_requirements)
+        self.requirements_splitter.addWidget(self.requirements_views)
+        self.requirements_splitter.setChildrenCollapsible(False)
+        self.requirements_splitter.setStretchFactor(1, 1)
+        self.did_navigator = QWidget()
+        nav = QVBoxLayout(self.did_navigator)
         nav.setContentsMargins(0, 0, 12, 0)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search by DID or name")
+        self.search.setPlaceholderText("Search by DID, name, or requirement ID")
         self.search.textChanged.connect(self.refresh_catalog)
         nav.addWidget(self.search)
         self.catalog = QListWidget()
@@ -154,7 +160,7 @@ class RequirementsWindow(QMainWindow):
         nav.addWidget(self.catalog)
         self.catalog_count = QLabel()
         nav.addWidget(self.catalog_count)
-        splitter.addWidget(navigator)
+        self.requirements_navigators.addWidget(self.did_navigator)
 
         details = QWidget()
         panel = QVBoxLayout(details)
@@ -189,7 +195,7 @@ class RequirementsWindow(QMainWindow):
 
         self.requirements_panel = QWidget()
         requirements_layout = QVBoxLayout(self.requirements_panel)
-        self.table = QTableWidget(0, len(COLUMNS) + 1)
+        self.table = CheckRangeTable(len(COLUMNS) + 1, CHECK_COLUMN)
         self.table.setHorizontalHeaderLabels([label for _, label in COLUMNS] + [""])
         self.table.setAlternatingRowColors(False)
         self.table.setWordWrap(True)
@@ -206,15 +212,15 @@ class RequirementsWindow(QMainWindow):
         self.columns_menu = QMenu(header)
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header.customContextMenuRequested.connect(self.show_columns_menu)
-        header.moveSection(len(COLUMNS), 0)
-        header.setSectionResizeMode(len(COLUMNS), QHeaderView.ResizeMode.Fixed)
-        for column, width in enumerate((54, 116, 373, 178, 118, 143, 108, 34)):
+        position_requirement_check_column(self.table)
+        for column, width in enumerate((54, 116, 373, 178, 118, 143, 108)):
             self.table.setColumnWidth(column, width)
         self.table.setItemDelegate(RequirementsDelegate(self.table))
         self.table.setItemDelegateForColumn(1, ChoiceEditor(TYPES[:-1], self.table))
-        self.table.setItemDelegateForColumn(6, ChoiceEditor(STATES, self.table))
+        self.table.setItemDelegateForColumn(STATE_COLUMN, ChoiceEditor(STATES, self.table))
         self.table.horizontalHeader().sectionResized.connect(self.resize_format_rows)
         self.table.itemChanged.connect(self._cell_changed)
+        self.table.cellClicked.connect(lambda row, column: open_state_dropdown(self.table, row, column))
         self.table.cellDoubleClicked.connect(self._edit_embedded_cell)
         requirements_layout.addWidget(self.table)
         for direction, shortcut in ((-1, "Alt+Up"), (1, "Alt+Down")):
@@ -233,25 +239,40 @@ class RequirementsWindow(QMainWindow):
             ("Add section", "list-details", "Insert a Heading above the selected row.", self.add_section),
             ("Edit entry", "pencil", "Change the selected entry's contents, format table, or external test link.",
              self.edit_contents),
-            ("Remove entries", "trash", "Remove checked rows, or the active row if none are checked.", self.remove_row),
+            ("Images", "file-plus", "View or edit image attachments for the selected entry.", self.edit_requirement_images),
+            ("Formal review", "clipboard-check", "Record reviewer decisions and comments for the selected requirement.",
+             self.review_requirement),
+            ("Delete entries", "trash", "Delete checked rows, or the selected row if none are checked.", self.remove_row),
         ):
             button = action_button(caption, icon, description)
             button.clicked.connect(handler)
             actions.addWidget(button)
+            if handler == self.review_requirement:
+                self.review_entry_button = button
+            if handler == self.edit_requirement_images:
+                self.entry_images_button = button
+        self.table.currentCellChanged.connect(self._update_review_entry_button)
         actions.addStretch()
-        self.catalog_toggle = self._panel_toggle(navigator, "DID catalog", True, Qt.ArrowType.LeftArrow)
         self.actions_toggle = self._panel_toggle(self.entry_actions, "entry actions", False, Qt.ArrowType.RightArrow)
-        rails.addWidget(self.catalog_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         rails.addWidget(splitter, 1)
         rails.addWidget(self.actions_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         panel.addWidget(self.requirements_panel, 1)
         splitter.addWidget(details)
         splitter.addWidget(self.entry_actions)
-        splitter.setSizes([285, 950, 205])
+        splitter.setSizes([950, 205])
         self.entry_actions.hide()
         self.engineering = EngineeringWorkspace(self)
-        self.communication = CommunicationWorkspace(self)
+        self.diagnostic_services = TopicRequirementsWorkspace(self, "diagnostic_services")
+        self.requirements_navigators.addWidget(self.diagnostic_services.navigator)
+        self.diagnostic_requirements.addWidget(self.diagnostic_services)
+        self.communication = TopicRequirementsWorkspace(self, "communication")
+        self.requirements_navigators.addWidget(self.communication.navigator)
         self.requirements_views.addWidget(self.communication)
+        self.requirements_splitter.setSizes([285, 1155])
+        self.diagnostic_tabs.currentChanged.connect(self.diagnostic_requirements.setCurrentIndex)
+        self.diagnostic_requirements.currentChanged.connect(self.diagnostic_tabs.setCurrentIndex)
+        self.diagnostic_requirements.currentChanged.connect(self._update_requirements_navigator)
+        self.requirements_views.currentChanged.connect(self._update_requirements_navigator)
         self.component_selector.currentIndexChanged.connect(self._component_changed)
         self.workspaces.addTab(self.engineering.tests, "Tests")
         self.main_views.addWidget(self.engineering.database)
@@ -259,9 +280,26 @@ class RequirementsWindow(QMainWindow):
         self.database_button.setCheckable(True)
         self.database_button.setFixedHeight(27)
         self.database_button.toggled.connect(self.set_database_open)
-        self.menuBar().setCornerWidget(self.database_button, Qt.Corner.TopRightCorner)
+        self.file_controls = QWidget(self.menuBar())
+        file_controls_layout = QHBoxLayout(self.file_controls)
+        file_controls_layout.setContentsMargins(0, 0, 0, 0)
+        file_controls_layout.addWidget(self.refresh_button)
+        file_controls_layout.addWidget(self.database_button)
+        self.menuBar().setCornerWidget(self.file_controls, Qt.Corner.TopRightCorner)
         self.engineering.refresh()
         self.refresh_catalog()
+        self.diagnostic_services.refresh()
+        if self.settings is not None:
+            navigator_state = self.settings.value("requirements/navigator-splitter")
+            if navigator_state is not None:
+                self.requirements_splitter.restoreState(navigator_state)
+            for key, header, resize_rows in self._requirement_column_layouts():
+                state = self.settings.value(key)
+                if state is not None:
+                    with QSignalBlocker(header):
+                        restored = header.restoreState(state)
+                    if restored:
+                        resize_rows()
         self._set_dirty(False)
         self.statusBar().showMessage(startup_message)
 
@@ -271,6 +309,7 @@ class RequirementsWindow(QMainWindow):
 
     def _set_dirty(self, dirty=True):
         self.dirty = dirty
+        self.refresh_button.setEnabled(self.path is not None)
         name = self.path.name if self.path else "Unsaved project"
         self.setWindowTitle(f"{'* ' if dirty else ''}{name} — SpecLink")
 
@@ -285,6 +324,7 @@ class RequirementsWindow(QMainWindow):
         self.engineering.refresh()
         self.refresh_catalog()
         self.communication.refresh()
+        self.diagnostic_services.refresh()
 
     def _component_changed(self, index):
         self.commit_table_editor()
@@ -292,6 +332,16 @@ class RequirementsWindow(QMainWindow):
         self.engineering.refresh()
         if index == 1:
             self.communication.refresh()
+
+    def _update_requirements_navigator(self):
+        communication_open = self.requirements_views.currentWidget() is self.communication
+        self.diagnostic_tabs.setVisible(not communication_open)
+        if communication_open:
+            self.requirements_navigators.setCurrentWidget(self.communication.navigator)
+        elif self.diagnostic_requirements.currentWidget() is self.diagnostic_services:
+            self.requirements_navigators.setCurrentWidget(self.diagnostic_services.navigator)
+        else:
+            self.requirements_navigators.setCurrentWidget(self.did_navigator)
 
     def _refresh_did_scope(self):
         self.engineering.refresh()
@@ -301,24 +351,41 @@ class RequirementsWindow(QMainWindow):
         selected = self.active_index
         self.catalog.blockSignals(True)
         self.catalog.clear()
-        query = self.search.text().casefold()
+        query = self.search.text().strip().casefold()
+        requirement_id = query.lstrip("0") if query.isdecimal() else None
+        project = self.selected_project
         selected_item = None
+        requirement_item = None
+        requirement_row = None
         project_count = 0
         for index, did in enumerate(self.project["dids"]):
-            if not did_in_project(did, self.selected_project):
+            if not did_in_project(did, project):
                 continue
             project_count += 1
             label = f"0x{did['did']}  \u00b7  {did['name']}"
-            if query and query not in label.casefold():
+            matching_row = next(
+                (row_index for row_index, row in enumerate(did["requirements"])
+                 if row["type"] == "Requirement" and row["id"] == requirement_id
+                 and project in requirement_projects(did, row)),
+                None,
+            ) if requirement_id else None
+            if matching_row is None and query not in label.casefold():
                 continue
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, index)
             self.catalog.addItem(item)
+            if matching_row is not None:
+                requirement_item = item
+                requirement_row = matching_row
             if index == selected:
                 selected_item = item
         self.catalog.blockSignals(False)
         self.catalog_count.setText(f"{self.catalog.count()} shown / {project_count} DIDs")
-        if selected_item is not None:
+        if requirement_item is not None:
+            self.catalog.setCurrentItem(requirement_item)
+            self.table.setCurrentCell(requirement_row, 0)
+            self.table.scrollToItem(self.table.item(requirement_row, 0))
+        elif selected_item is not None:
             self.catalog.setCurrentItem(selected_item)
         elif self.catalog.count():
             self.catalog.setCurrentRow(0)
@@ -333,6 +400,7 @@ class RequirementsWindow(QMainWindow):
         self.database_button.setToolTip("Return to Requirements and Tests." if opened else "Open the diagnostic database.")
 
     def select_database_did(self, index):
+        self.diagnostic_requirements.setCurrentIndex(0)
         if index == self.active_index:
             return
         with QSignalBlocker(self.search):
@@ -361,15 +429,10 @@ class RequirementsWindow(QMainWindow):
             if self.selected_project not in requirement_projects(did, row):
                 self.table.setRowHidden(index, True)
                 continue
-            checkbox = QTableWidgetItem()
-            checkbox.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
-            checkbox.setToolTip(f"Select entry {row['id']}")
-            checkbox.setCheckState(Qt.CheckState.Checked if row["id"] in self.checked_entry_ids
-                                   else Qt.CheckState.Unchecked)
-            self.table.setItem(index, len(COLUMNS), checkbox)
+            self.table.setItem(index, CHECK_COLUMN, requirement_checkbox(row["id"], self.checked_entry_ids))
             fields = format_rows(self.project, row)
             for column, (field, _) in enumerate(COLUMNS):
-                has_preview = field == "contents" and bool(fields)
+                has_preview = field == "contents" and bool(fields or row.get("images"))
                 widget_cell = has_preview or field == "linked_test"
                 hidden_metadata = row["type"] == "Heading" and field in ("project_variants", "state")
                 item = QTableWidgetItem("" if widget_cell or hidden_metadata else row[field])
@@ -377,6 +440,11 @@ class RequirementsWindow(QMainWindow):
                     item.setFont(technical_data_font(self.table.font()))
                 if not hidden_metadata:
                     item.setToolTip(row[field])
+                if field == "state" and not hidden_metadata:
+                    item.setData(Qt.ItemDataRole.UserRole, requirement_state_choices(row))
+                if row["type"] == "Requirement" and field != "state" and row["state"] == "Released":
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    item.setToolTip(f"{row[field]}\nReturn the released requirement to In Work to edit it.")
                 if row["type"] == "Heading":
                     # The teal tint distinguishes headings without striping ordinary rows.
                     item.setBackground(QColor("#3B4C54"))
@@ -389,13 +457,11 @@ class RequirementsWindow(QMainWindow):
                 self.table.setItem(index, column, item)
                 if has_preview:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    preview = QLabel(self.format_preview(dict(row, format=fields)))
-                    preview.setTextFormat(Qt.TextFormat.RichText)
-                    preview.setWordWrap(True)
-                    preview.setStyleSheet("QLabel { padding: 0; margin: 0; }")
-                    preview.setMargin(5)
-                    preview.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-                    preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                    contents = (self.format_preview(dict(row, format=fields)) if fields
+                                else escape(row["contents"]).replace("\n", "<br>"))
+                    preview = RequirementContentsPreview(contents, row.get("images", []),
+                                                         self.table.columnWidth(column) - 16,
+                                                         byte_table=bool(fields))
                     self.table.setCellWidget(index, column, preview)
                 elif field == "linked_test":
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -414,11 +480,17 @@ class RequirementsWindow(QMainWindow):
         self.loading = False
         self.resize_format_rows()
         self.update_summary()
+        self._update_review_entry_button()
+        locked = self._has_released_did_requirements()
+        for key in DID_REQUIREMENT_CONTEXT:
+            self.fields[key].setReadOnly(locked)
+            self.fields[key].setToolTip("Return the released requirements on this DID to In Work before editing."
+                                        if locked else "")
 
     def _linked_test_anchors(self, row):
         if row["type"] != "Requirement":
             return []
-        links = self.engineering.linked_case_anchors(row["id"])
+        links = self.engineering.linked_case_anchors(row["id"], include_obsolete=row["state"] == "Obsolete")
         if row["linked_test"]:
             links.append(f'<a href="external" style="color:{ACCENT}">Open file / URL</a>')
         return links
@@ -448,9 +520,12 @@ class RequirementsWindow(QMainWindow):
         preview_padding = 12
         width = self.table.columnWidth(contents_column)
         if not self.table.isColumnHidden(contents_column):
-            previews = (self.table.cellWidget(row, contents_column) for row in range(self.table.rowCount()))
-            minimum = max((preview.minimumSizeHint().width() + preview_padding
-                           for preview in previews if preview is not None), default=0)
+            previews = [widget for row in range(self.table.rowCount())
+                        if isinstance(widget := self.table.cellWidget(row, contents_column), RequirementContentsPreview)]
+            for preview in previews:
+                preview.set_preview_width(width - 16)
+            minimum = max((preview.minimum_table_width + preview_padding for preview in previews
+                           if preview.minimum_table_width), default=0)
             if width < minimum:
                 # Byte-layout tables need enough width to draw each of their fields.
                 self.table.setColumnWidth(contents_column, minimum)
@@ -463,7 +538,7 @@ class RequirementsWindow(QMainWindow):
                 continue
             preview = self.table.cellWidget(index, contents_column)
             height = self.table.sizeHintForRow(index)
-            if preview is not None and width and not self.table.isColumnHidden(contents_column):
+            if isinstance(preview, RequirementContentsPreview) and width and not self.table.isColumnHidden(contents_column):
                 height = max(height, preview.heightForWidth(width - preview_padding) + 22)
             links = self.table.cellWidget(index, links_column)
             if links is not None and not self.table.isColumnHidden(links_column):
@@ -536,8 +611,16 @@ class RequirementsWindow(QMainWindow):
         length = did["data_length"]
         self.did_length.setText("DID length: TBD" if length == "TBD" else f"DID length: {length} bytes")
 
+    def _has_released_did_requirements(self):
+        return self.active_did is not None and any(
+            row["type"] == "Requirement" and row["state"] == "Released"
+            for row in self.active_did["requirements"])
+
     def _field_changed(self, key, text):
         if not self.loading and self.active_did is not None:
+            if key in DID_REQUIREMENT_CONTEXT and self._has_released_did_requirements():
+                self.fields[key].setText(self.active_did[key])
+                return
             if key == "service":
                 text = ", ".join(service_codes(text))
             elif key == "did":
@@ -557,24 +640,48 @@ class RequirementsWindow(QMainWindow):
         if self.loading or self.active_did is None:
             return
         row = self.active_did["requirements"][item.row()]
-        if item.column() == len(COLUMNS):
-            if item.checkState() == Qt.CheckState.Checked:
-                self.checked_entry_ids.add(row["id"])
-            else:
-                self.checked_entry_ids.discard(row["id"])
+        if item.column() == CHECK_COLUMN:
+            update_requirement_check(item, self.checked_entry_ids)
             self.update_summary()
             return
         field = COLUMNS[item.column()][0]
         value = item.text()
-        if field == "type" and value == "Information" and (
+        if value == row[field]:
+            return
+        index = item.row()
+        did = self.active_did
+        if field == "state":
+            try:
+                did["requirements"][index] = change_requirement_state(row, value)
+            except ValueError as error:
+                with QSignalBlocker(self.table):
+                    item.setText(row[field])
+                self.statusBar().showMessage(str(error))
+                return
+            self._set_dirty()
+            QTimer.singleShot(0, lambda: self._reload_selected_requirement(did, index, STATE_COLUMN))
+            return
+        message = None
+        if row["type"] == "Requirement" and row["state"] == "Released":
+            message = "Return the released requirement to In Work before editing."
+        elif field == "id" and row["id"] in (protected_requirement_ids(self.project)
+                                             | protected_requirement_ids(self.baseline)):
+            message = "Preserve the ID of an accepted or reviewed entry."
+        elif field == "type" and value != "Requirement" and row.get("formal_reviews"):
+            message = "Keep the Requirement type to preserve its formal review history."
+        elif field == "type" and value == "Information" and (
                 row["linked_test"].strip() or linked_test_ids(self.project, row["id"])):
+            message = "Remove the test links before changing Type to Information."
+        if message:
             with QSignalBlocker(self.table):
                 item.setText(row[field])
-            self.statusBar().showMessage("Remove the test links before changing Type to Information.")
+            self.statusBar().showMessage(message)
             return
         if field == "id":
             self.checked_entry_ids.discard(row["id"])
         row[field] = value
+        if field == "type" and value == "Requirement" and row["state"] == "Released":
+            row["state"] = "In Work"
         if field in ("type", "id"):
             QTimer.singleShot(0, self.load_details)
             self._set_dirty()
@@ -592,7 +699,7 @@ class RequirementsWindow(QMainWindow):
             return
         self.commit_table_editor()
         rows = self.active_did["requirements"]
-        row = blank_requirement(next_requirement_id(self.project))
+        row = blank_requirement(next_requirement_id(self.project, self.deleted_requirement_ids))
         row["project_variants"] = self.selected_project
         selected = self.table.currentRow()
         index = selected + 1 if selected >= 0 and not self.table.isRowHidden(selected) else len(rows)
@@ -612,7 +719,7 @@ class RequirementsWindow(QMainWindow):
         index = self.table.currentRow()
         if index < 0 or self.table.isRowHidden(index):
             index = len(rows)
-        row = blank_requirement(next_requirement_id(self.project), title.strip())
+        row = blank_requirement(next_requirement_id(self.project, self.deleted_requirement_ids), title.strip())
         row["type"] = "Heading"
         rows.insert(index, row)
         self._set_dirty()
@@ -657,22 +764,70 @@ class RequirementsWindow(QMainWindow):
             if index < 0 or self.table.isRowHidden(index):
                 return
             identifiers.add(rows[index]["id"])
-        if any(linked_test_ids(self.project, identifier) for identifier in identifiers):
-            QMessageBox.warning(self, "Remove entries", "Unlink the selected entries from their test cases before removing them.")
+        dids = list(self.project["dids"])
+        dids[self.active_index] = dict(did, requirements=[row for row in rows if row["id"] not in identifiers])
+        self.delete_requirement_entries(identifiers, {"dids": dids})
+
+    def confirm_catalog_deletion(self, label, identifiers, *, detail=""):
+        shown = ", ".join(sorted(identifiers)[:8])
+        if len(identifiers) > 8:
+            shown += f", and {len(identifiers) - 8} more"
+        prompt = (f"Delete {label.lower()} from all applicable ECUs?\n\n"
+                  f"{shown}\n\n{detail}The deletion takes effect when you save the project.")
+        return QMessageBox.question(
+            self, f"Delete {label.lower()}", prompt,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+
+    def delete_requirement_entries(self, identifiers, updated_catalog):
+        if not self.engineering.require_case_resolution():
             return
-        accepted = {row["id"] for snapshot in [*self.baseline["history"], self.baseline]
-                    for page in snapshot["dids"] for row in page["requirements"]
-                    if row["state"] in ("Released", "Obsolete")}
-        if identifiers & accepted:
-            QMessageBox.warning(self, "Remove entries", "Set previously released entries to Obsolete to preserve their IDs.")
+        released = released_requirement_ids(self.project) | released_requirement_ids(self.baseline)
+        if identifiers & released:
+            QMessageBox.warning(self, "Delete entries", "Save released entries in In Work before deleting them.")
             return
-        prompt = f"Remove {len(identifiers)} selected row(s) from every project that uses them?"
-        if QMessageBox.question(self, "Remove entries", prompt) != QMessageBox.StandardButton.Yes:
+
+        cases = self.project.get("test_cases", [])
+        linked_cases = [case for case in cases if identifiers.intersection(case["requirements"])]
+        approved = {case["id"] for case in self.baseline.get("test_cases", []) if case_content_locked(case)}
+        blockers = [case["id"] for case in linked_cases
+                    if case.get("state") != "Obsolete" or case["id"] in approved]
+        if blockers:
+            QMessageBox.warning(self, "Delete entries",
+                                f"Unlink the selected requirements from {', '.join(blockers)} before deleting them.")
             return
-        did["requirements"] = [row for row in rows if row["id"] not in identifiers]
+
+        candidate = {**self.project, **updated_catalog}
+        detail = ""
+        if linked_cases:
+            variants = requirement_variant_index(self.project)
+            revised_cases = {}
+            for case in linked_cases:
+                remaining = [identifier for identifier in case["requirements"] if identifier not in identifiers]
+                revised = dict(case, requirements=remaining, revision=case["revision"] + 1)
+                previous_projects = case_projects(case, variants)
+                if previous_projects != case_projects(revised, variants):
+                    revised["project_variants"] = sorted(previous_projects)
+                revised_cases[case["id"]] = revised
+            candidate["test_cases"] = [revised_cases.get(case["id"], case) for case in cases]
+            detail = (f"Remove the links from obsolete cases {', '.join(revised_cases)}. "
+                      "Their previous links remain in project history.\n\n")
+
+        try:
+            validate_project(candidate)
+        except ValueError as error:
+            self.show_error(error)
+            return
+        if not self.confirm_catalog_deletion("entries", identifiers, detail=detail):
+            return
+        self.project = candidate
+        self.deleted_requirement_ids.update(identifiers)
         self.checked_entry_ids.difference_update(identifiers)
         self._set_dirty()
+        self.engineering.refresh()
         self.load_details()
+        self.communication.refresh()
+        self.diagnostic_services.refresh()
 
     def _edit_embedded_cell(self, index, column):
         if column == len(COLUMNS):
@@ -681,12 +836,64 @@ class RequirementsWindow(QMainWindow):
         if field == "linked_test" or (field == "contents" and self.table.cellWidget(index, column)):
             self.edit_contents()
 
+    def _reload_selected_requirement(self, did, index, column):
+        if self.active_did is did:
+            self.load_details()
+            self.table.setCurrentCell(index, column)
+
+    def _update_review_entry_button(self, *_):
+        index = self.table.currentRow()
+        did = self.active_did
+        selected = did is not None and 0 <= index < len(did["requirements"]) and not self.table.isRowHidden(index)
+        row = did["requirements"][index] if selected else None
+        self.review_entry_button.setEnabled(row is not None and row["type"] == "Requirement")
+        self.entry_images_button.setEnabled(row is not None and row["type"] != "Heading"
+                                            and (row["state"] != "Released" or bool(row.get("images"))))
+
+    def edit_requirement_images(self):
+        self.commit_table_editor()
+        did = self.active_did
+        index = self.table.currentRow()
+        if did is None or index < 0 or self.table.isRowHidden(index):
+            return
+        row = did["requirements"][index]
+        if row["type"] == "Heading":
+            return
+        dialog = RequirementImagesDialog(self, row)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.images != row.get("images", []):
+            if dialog.images:
+                row["images"] = dialog.images
+            else:
+                row.pop("images", None)
+            self._set_dirty()
+            self._reload_selected_requirement(did, index, 2)
+
+    def review_requirement(self):
+        self.commit_table_editor()
+        did = self.active_did
+        index = self.table.currentRow()
+        if did is None or index < 0 or self.table.isRowHidden(index):
+            return
+        row = did["requirements"][index]
+        if row["type"] != "Requirement":
+            return
+        fields = format_rows(self.project, row)
+        formatted_contents = self.format_preview(dict(row, format=fields)) if fields else ""
+        dialog = RequirementReviewDialog(self, row, formatted_contents)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            did["requirements"][index] = dialog.updated_requirement()
+            self._set_dirty()
+            self._reload_selected_requirement(did, index, self.table.currentColumn())
+
     def edit_contents(self):
         self.commit_table_editor()
         index = self.table.currentRow()
         if self.active_did is None or index < 0:
             return
         row = self.active_did["requirements"][index]
+        if row["type"] == "Requirement" and row["state"] == "Released":
+            self.statusBar().showMessage("Return the released requirement to In Work before editing.")
+            return
         if row["type"] == "Heading":
             title, accepted = QInputDialog.getText(self, "Edit section", "Section title", text=row["contents"])
             if accepted and title.strip() and title.strip() != row["contents"]:
@@ -845,6 +1052,10 @@ class RequirementsWindow(QMainWindow):
     def remove_did(self):
         if self.active_did is None:
             return
+        protected = protected_requirement_ids(self.project) | protected_requirement_ids(self.baseline)
+        if any(row["id"] in protected for row in self.active_did["requirements"]):
+            QMessageBox.warning(self, "Remove DID", "Preserve accepted or reviewed entries and their history.")
+            return
         if QMessageBox.question(self, "Remove DID", "Remove this DID and all its rows from every project that uses it? Previous saved revisions remain in the file history.") != QMessageBox.StandardButton.Yes:
             return
         del self.project["dids"][self.active_index]
@@ -868,18 +1079,36 @@ class RequirementsWindow(QMainWindow):
         self.replace_project({"schema_version": SCHEMA_VERSION, "title": "Diagnostic requirements", "dids": [], "history": []}, None)
         self._set_dirty()
 
-    def replace_project(self, project, path):
+    def replace_project(self, project, path, *, preserve_view=False):
+        did = self.active_did if preserve_view else None
+        entry = self.table.item(self.table.currentRow(), 0) if did is not None else None
+        entry_id = entry.text() if entry is not None else None
         self.checked_entry_ids.clear()
+        self.deleted_requirement_ids.clear()
+        self.deleted_case_ids.clear()
         self.project = project
         self.baseline = copy.deepcopy(project)
         self.path = Path(path) if path else None
         self.active_index = None
-        self.search.clear()
-        self.engineering.case_table.setRowCount(0)
-        self.engineering.show_case_list()
+        if did is not None:
+            identity = ("ecu", "did", "service")
+            self.active_index = next((index for index, page in enumerate(project["dids"])
+                                      if all(page[key] == did[key] for key in identity)), None)
+        if not preserve_view:
+            with QSignalBlocker(self.search):
+                self.search.clear()
+            self.engineering.case_table.setRowCount(0)
+            self.engineering.show_case_list()
         self.engineering.refresh()
         self.refresh_catalog()
+        if entry_id is not None and not self.search.text().strip().isdecimal() and self.active_did is not None:
+            for index, row in enumerate(self.active_did["requirements"]):
+                if row["id"] == entry_id and not self.table.isRowHidden(index):
+                    self.table.setCurrentCell(index, 0)
+                    self.table.scrollToItem(self.table.item(index, 0))
+                    break
         self.communication.refresh()
+        self.diagnostic_services.refresh()
         self._set_dirty(False)
 
     def open_project(self):
@@ -895,6 +1124,26 @@ class RequirementsWindow(QMainWindow):
             return
         self.replace_project(project, path)
 
+    def refresh_project(self):
+        if self.path is None or not self.engineering.require_case_resolution():
+            return
+        self.commit_table_editor()
+        if self.dirty:
+            choice = QMessageBox.warning(
+                self, "Unsaved changes", "Discard unsaved edits and reload the project from disk?",
+                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if choice != QMessageBox.StandardButton.Discard:
+                return
+        path = self.path
+        try:
+            project = load_project(path)
+        except (OSError, ValueError, RecursionError) as error:
+            self.show_error(error)
+            return
+        self.replace_project(project, path, preserve_view=True)
+        self.statusBar().showMessage(f"Refreshed {path.name}.")
+
     def save(self, save_as=False):
         if not self.engineering.require_case_resolution():
             return False
@@ -906,17 +1155,21 @@ class RequirementsWindow(QMainWindow):
                 return False
             path = Path(filename)
         try:
-            saved = save_project(path, self.project, self.baseline)
+            saved = save_project(path, self.project, self.baseline,
+                                 confirmed_requirement_deletions=self.deleted_requirement_ids)
         except (OSError, ValueError, RecursionError) as error:
             self.show_error(error)
             return False
         self.project = saved
         self.baseline = copy.deepcopy(saved)
         self.path = path
+        self.deleted_requirement_ids.clear()
+        self.deleted_case_ids.clear()
         self.engineering.refresh()
         self._set_dirty(False)
         self.refresh_catalog()
         self.communication.refresh()
+        self.diagnostic_services.refresh()
         self.statusBar().showMessage(f"Saved {path}. Prior saved revisions: {len(saved['history'])}.")
         return True
 
@@ -950,8 +1203,20 @@ class RequirementsWindow(QMainWindow):
             self.table.commitData(editor)
             self.table.closeEditor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
 
+    def _requirement_column_layouts(self):
+        return (
+            ("requirements/columns-v3", self.table.horizontalHeader(), self.resize_format_rows),
+            ("diagnostic-services/columns-v1", self.diagnostic_services.entries.horizontalHeader(),
+             self.diagnostic_services.resize_rows),
+        )
+
     def closeEvent(self, event):
         if self.confirm_unsaved():
+            if self.settings is not None:
+                self.settings.setValue("requirements/navigator-splitter", self.requirements_splitter.saveState())
+                for key, header, _ in self._requirement_column_layouts():
+                    self.settings.setValue(key, header.saveState())
+                self.settings.sync()
             event.accept()
         else:
             event.ignore()
@@ -990,14 +1255,7 @@ def main():
     app.setWindowIcon(QIcon(str(APP_ICON)))
     with tempfile.TemporaryDirectory(prefix="speclink-material-") as icons:
         apply_material_theme(app, icons)
-        window = RequirementsWindow()
         settings = QSettings("TT02ULTRA", "SpecLink")
-        header = window.table.horizontalHeader()
-        columns_key = "requirements/columns-v3"
-        state = settings.value(columns_key)
-        if state is not None:
-            header.restoreState(state)
-            window.resize_format_rows()
-        app.aboutToQuit.connect(lambda: settings.setValue(columns_key, header.saveState()))
+        window = RequirementsWindow(settings=settings)
         window.showMaximized()
         sys.exit(app.exec())

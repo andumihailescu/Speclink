@@ -51,9 +51,10 @@ python -m venv .venv
    requirements list their variants explicitly. Save to retain the edit for
    all listed projects.
 3. In **Requirements**, add or edit entries. Each ID is a unique positive
-   whole number within the project. Set **Type** to **Requirement** or
-   **Information**. Acceptance criteria are optional. Use Information for
-   material that needs no test.
+   whole number within the project. Enter a requirement ID in the Diagnostic
+   search box to open its DID and select the requirement in the current ECU
+   view. Set **Type** to **Requirement** or **Information**. Acceptance criteria
+   are optional. Use Information for material that needs no test.
 4. Select a row and choose **Edit entry** to edit multiline text,
    add or remove byte fields, or set its linked test. Request and response
    format tables appear inside their own **Contents** cells. You can leave
@@ -62,19 +63,27 @@ python -m venv .venv
 5. Click **Open linked test** to open an HTTP(S) URL or preview a UTF-8 Markdown,
    text, JSON or CSV test file. Relative paths resolve from the saved project
    file's directory. Add the test destination through **Edit entry**. The link is optional for Requirement and unavailable for Information.
-6. Drag column dividers to resize. Right-click a column header to show or hide
-   columns. The app remembers the layout on exit. Use the checkboxes at the
-   left to select requirements, headings or information rows. With the grid focused, **Alt+Up** and **Alt+Down** move checked rows one
+6. Drag the divider next to the left navigator to resize it. DIDs, SIDS, and
+   Communication share that width across ECUs and retain it after you close
+   SpecLink. Drag table column dividers to resize individual columns and
+   right-click a DID column header to show or hide columns. SpecLink saves the
+   DID and SID table layouts separately. Use the checkboxes at the
+   left to select requirements, headings or information rows. To check a
+   range of visible entries, click the first checkbox and **Shift-click**
+   the last. With the grid focused, **Alt+Up** and **Alt+Down** move checked rows one
    position among the visible rows. To move
    an entire section, check its heading and the entries below it. Save to keep
    the new order.
 7. Use **Save** (Ctrl+S) and **Open** in the **File** menu for JSON projects. Markdown export includes
    the inline format tables, and CSV includes those tables as text in Contents.
 
-Requirement **State** can be **Released**, **In Work**, or **Obsolete**. A
-released entry keeps its numeric ID through later state changes. Use **Obsolete**
-to retire it. SpecLink updates internal revisions for changes to accepted
-entries and preserves previous snapshots in the JSON history.
+Use **Refresh project** beside **Diagnostic Database** to reload the open JSON
+after an external edit. If you have unsaved edits, SpecLink asks before
+discarding them.
+
+A released entry keeps its numeric ID through later state changes. Use
+**Obsolete** to retire it. SpecLink updates internal revisions for changes to
+accepted entries and preserves previous snapshots in the JSON history.
 
 Version 2 projects migrate existing states and section headings when opened.
 
@@ -89,22 +98,53 @@ selected row. Headings follow the DID's project scope. Their **Project variants*
 and **State** cells are blank. Select the heading and use **Add entry** to
 insert a requirement directly below it.
 
+Select an entry and open **Images** in the entry actions panel to attach,
+view or remove images. SpecLink embeds the attachments in the project
+JSON and fits their previews to the Contents column. The image preview
+is also available in the Images dialog on released entries.
+
 For a DID with read and write requirements, enter both service IDs in
 **Services**, such as `22, 2E` for F190. The requirement page shows the DID
 length above the grid. Read and write layouts remain separately selectable in
 the Diagnostic Database and both open the same requirement page.
 
+## SIDS
+
+Select **Diagnostic**, then open **SIDS** under **Requirements**.
+Choose DiagnosticSessionControl (0x10), ECU Hard Reset (0x11),
+ReadDataByIdentifier (0x22), WriteDataByIdentifier (0x2E), or
+TesterPresent (0x3E) from the service list on the left. **All topics** shows
+the services in ascending SID order. Each service has a heading, with
+subsections such as **Negative responses** where applicable. Requirements and
+test links appear in the center, with entry actions on the right.
+
 ## Communication
 
 Select an ECU under **Project**, then choose **Communication** under
-**Component**. The Requirements workspace groups
-records for the selected project under topic headings. Narrow the list by topic or search
-for a CAN ID, service, protocol field, or entry title.
+**Component**. Select a topic in the left navigator to open its entries.
+The search box matches requirement IDs, CAN IDs, and entry text. Use
+the right entry actions panel to edit or review the selected entry.
+
+In **DIDs**, **SIDS**, and **Communication**, use **Delete entries** in the
+right actions panel. Check multiple visible entries to delete them together,
+or select one entry with no boxes checked. Confirm the listed IDs and save the
+project. Save Released requirements as **In Work** before deleting them, and
+unlink any active test cases first. SpecLink shows obsolete cases in **Linked
+test** for obsolete requirements. The delete confirmation lists any obsolete
+cases whose links it will remove. Saved project revisions retain the original
+entries and links.
+
+In **SIDS** and **Communication**, select the checkboxes in the first
+column, then choose **Bulk edit** in the entry actions panel. You can
+change State for the checked rows in the current view, and set project
+variants when every selected entry is **In Work**. The State dropdown
+offers transitions available to every selected row. Use **File → Save**
+to write the changes to the project file.
 
 The working project covers CAN addressing and receive handling, command
 transport v2, control axes, automatic lighting, the TXU01 and RXU01 radio
-link, UDS, hard reset, and TesterPresent. TesterPresent NRCs and retired
-entries have their own topics.
+link, and ISO-TP addressing and recovery. Hardware or implementation
+details without a reproducible check appear as Information.
 Each record includes links to its source. Use
 **Add entry** or **Edit entry** to author a requirement with acceptance criteria
 or to record information. Entries shared between projects retain one ID.
@@ -114,6 +154,33 @@ Diagnostic DID pages, catalog layouts and test procedures apply to each
 configured variant. The
 Communication section records the open bench checks and distinguishes the
 retired RXU01 raw software-version request from the current UDS endpoint.
+
+## Review requirements
+
+The same review workflow applies to Diagnostic and Communication requirements.
+
+1. Prepare the requirement in **In Work**, then set its state to
+   **Ready for review**.
+2. Open **Formal review** to record decisions for **Embedded engineer**,
+   **Test engineer**, and **Owner**. Read the specification in the
+   **Requirement** tab. Use **Add comment** to record the owner's requested
+   changes, and use **Review round** to view earlier decisions and comments.
+   While the requirement is **Ready for review**, edits keep the current
+   review round and recorded decisions.
+3. Save the decisions. Once all three roles are **Reviewed**, the Owner
+   can explicitly set **State** to **Released**. The revision is preserved.
+   To revise a released requirement, return it to **In Work** and submit
+   it for a new review round.
+
+Use **File → Save** to persist decisions and comments in the project JSON.
+Existing released requirements keep their release status when opened.
+Information and Heading entries have no formal review.
+
+When the Owner reports a requirements review, Codex checks the identified
+revisions against the implementation and verification evidence. Codex
+records the Embedded engineer and Test engineer decisions after those checks.
+The Owner records their own decision and finalizes each requirement or test
+case, unless they explicitly delegate finalization for that item.
 
 ## Authoring pattern for new DIDs
 
@@ -143,8 +210,15 @@ any of the eight columns. Text fields match partial values without regard to
 case, and dropdowns match the selected value. Simultaneous filters must all
 match. Use **Clear filters** to restore the list for the selected ECU and component.
 Use the checkboxes beside case IDs to mark individual cases, or the checkbox
-in the **ID** header to check or uncheck every visible case. Double-click a row
-to open its details.
+in the **ID** header to check or uncheck every visible case. Click the first
+checkbox and **Shift-click** the last to check a range of visible cases.
+Double-click a row to open its details. The case stays open when a saved edit
+takes it out of the filtered list. The filters still apply when you return to
+the list.
+
+Choose **Delete test cases** in the right actions panel to remove the checked
+visible cases, or select one case with no boxes checked. Confirm the listed IDs
+and save the project. Save Approved cases as **In Work** before deleting them.
 
 Open the right-hand actions panel and choose **Bulk edit** to update the checked
 cases visible in the current list. Choose a state or set Automation, Priority,
@@ -157,6 +231,14 @@ only after all its changes validate. Use **File → Save** to write it to disk.
 
 Use the [SWRT_SENS naming convention](../docs/testing/TEST_MATRIX.md#test-case-naming-convention)
 for new test case titles.
+
+Give each SIDS scenario its own test case and verdict. Separate positive
+responses, suppression, individual NRC triggers, and session or operating
+conditions with independent outcomes. Setup and readback steps can accompany
+the request under test when they establish or verify that scenario.
+Reuse an existing case for every requirement and ECU variant its evidence
+covers. Link SID `0x22` and `0x2E` requirements to the existing DID cases when
+they exercise the same behavior.
 
 Open **Diagnostic Database** from the top-right corner of the File menu row.
 Click the button again to return to Requirements and Tests.
@@ -213,8 +295,10 @@ Click the button again to return to Requirements and Tests.
   the Embedded engineer, Test engineer, and Owner. Use **Add comment** to record
   the owner's requested changes. Use **Delete** beside a comment to remove it
   from the active case, including comments from past review rounds. Save the
-  case and project to persist the removal. **Save** applies decisions and approves
-  the same revision when all three are **Reviewed**. If a reviewer rejects the
+  case and project to persist the removal. **Save** records the decisions
+  while the case remains **Ready for review**. Once all three reviewers have
+  marked it **Reviewed**, the Owner can explicitly set **State** to
+  **Approved** and save the case. If a reviewer rejects the
   revision, you can make changes while it is under review and update the decision.
   Moving to **In Work** and submitting again starts a separate review round and
   retains prior decisions and comments in the project.
@@ -248,6 +332,9 @@ Click the button again to return to Requirements and Tests.
 Put each request, wait, or operator action on its own row. Keep setup
 conditions in **Preconditions** and put the observable result in
 **Expected result**. TT02ULTRA uses UDS over CAN with ISO-TP.
+Keep session and security rules in their dedicated requirements. Where a
+test needs a session transition, include its setup request once in the
+sequence. Include security setup when it matters to the behavior under test.
 
 | Test step | Expected result |
 | --- | --- |

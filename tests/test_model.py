@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.engineering import case_snapshot, format_rows, linked_case_reports, requirement_projects, uds_step_text
-from app.model import (blank_did, blank_requirement, csv_export,
-                                        load_project, markdown_export,
-                                        save_project, validate_project)
+from app.engineering import (FORMAL_REVIEWERS, READY_FOR_REVIEW, case_snapshot, format_rows, linked_case_reports,
+                             requirement_projects, uds_step_text)
+from app.model import (apply_requirement_review, blank_did, blank_requirement, change_requirement_state,
+                       csv_export, load_project, markdown_export, save_project, validate_project)
 from project_fixture import diagnostic_workspace
 
 
@@ -97,6 +97,87 @@ class ProjectTests(unittest.TestCase):
         case["revision"] += 1
         with self.assertRaisesRegex(ValueError, "current revision"):
             validate_project(self.project)
+
+    def test_requirements_release_only_on_a_current_formal_review(self):
+        project = self.project
+        project["communication"] = [
+            {"id": "30", "section": "CAN", "title": "Synthetic timing", "type": "Requirement",
+             "project_variants": "DCM120", "state": "In Work", "contents": "Report the timing.",
+             "acceptance": "Capture timestamp.", "source": "Fixture", "revision": "1"}
+        ]
+        accepted = dict.fromkeys(FORMAL_REVIEWERS, "Reviewed")
+        for component in ("Diagnostic", "Communication"):
+            with self.subTest(component=component), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "project.json"
+
+                def rows(document):
+                    return document["dids"][0]["requirements"] if component == "Diagnostic" else document["communication"]
+
+                baseline = copy.deepcopy(project)
+                index = 1 if component == "Diagnostic" else 0
+                initial = rows(baseline)[index]
+                candidate = copy.deepcopy(baseline)
+                rows(candidate)[index]["state"] = "Released"
+                with self.assertRaisesRegex(ValueError, "all three formal reviews"):
+                    save_project(path, candidate, baseline)
+                self.assertFalse(path.exists())
+
+                pending = change_requirement_state(initial, READY_FOR_REVIEW)
+                rejected = dict(pending["formal_reviews"][0], comments=["Clarify the measurement."],
+                                decisions=dict(accepted, owner="Rejected"))
+                rows(candidate)[index] = apply_requirement_review(pending, [rejected])
+                self.assertEqual(rows(candidate)[index]["state"], READY_FOR_REVIEW)
+                with self.assertRaisesRegex(ValueError, "cannot move"):
+                    change_requirement_state(rows(candidate)[index], "Released")
+                saved = save_project(path, candidate, baseline)
+                self.assertEqual(load_project(path), saved)
+
+                candidate = copy.deepcopy(saved)
+                draft = change_requirement_state(rows(saved)[index], "In Work")
+                pending = change_requirement_state(dict(draft, contents="Record the measured timing."), READY_FOR_REVIEW)
+                rounds = pending["formal_reviews"]
+                complete = [rounds[0], dict(rounds[1], decisions=accepted)]
+                reviewed = apply_requirement_review(pending, complete)
+                self.assertEqual(reviewed["state"], READY_FOR_REVIEW)
+                rows(candidate)[index] = reviewed
+                saved_review = save_project(path, candidate, saved)
+                self.assertEqual(rows(load_project(path))[index], reviewed)
+                candidate = copy.deepcopy(saved_review)
+                release = change_requirement_state(rows(candidate)[index], "Released")
+                self.assertEqual(release["state"], "Released")
+                self.assertEqual(release["revision"], pending["revision"])
+                rows(candidate)[index] = release
+                saved_release = save_project(path, candidate, saved_review)
+                self.assertEqual(rows(load_project(path))[index], release)
+                self.assertEqual(release["formal_reviews"], complete)
+
+                candidate = copy.deepcopy(saved_release)
+                rows(candidate)[index] = change_requirement_state(release, "In Work")
+                reopened = save_project(path, candidate, saved_release)
+                rows(candidate)[index] = release
+                with self.assertRaisesRegex(ValueError, "submit a new review"):
+                    save_project(path, candidate, reopened)
+                self.assertEqual(load_project(path), reopened)
+
+                rows(candidate)[index] = dict(release, formal_reviews=[complete[1]])
+                with self.assertRaisesRegex(ValueError, "preserve previous formal review rounds"):
+                    save_project(path, candidate, reopened)
+
+    def test_released_information_cannot_become_a_released_requirement_without_review(self):
+        baseline = copy.deepcopy(self.project)
+        row = baseline["dids"][0]["requirements"][-1]
+        row.update(type="Information", state="Released")
+        for case in baseline["test_cases"]:
+            case["requirements"] = [identifier for identifier in case["requirements"] if identifier != row["id"]]
+        baseline["test_cases"] = [case for case in baseline["test_cases"] if case["requirements"]]
+        candidate = copy.deepcopy(baseline)
+        candidate["dids"][0]["requirements"][-1]["type"] = "Requirement"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            save_project(path, baseline, baseline)
+            with self.assertRaisesRegex(ValueError, "all three formal reviews"):
+                save_project(path, candidate, baseline)
+            self.assertEqual(load_project(path), baseline)
 
     def test_requirement_links_keep_latest_relevant_report_per_applicable_case(self):
         first, second = self.project["test_cases"][:2]
@@ -290,14 +371,17 @@ class ProjectTests(unittest.TestCase):
                 self.assertIn("without a security unlock", rows[security_index + 1]["contents"])
                 self.assertEqual(rows[security_index + 2]["contents"], "Functionality")
                 self.assertTrue(any(row["contents"] == "Negative response codes (NRCs)" for row in rows))
-        from app.engineering import build_test_script, duplicate_automated_case, requirement_variant_index
-        variants = requirement_variant_index(dict(project, communication=[
-            row for row in project["communication"] if row["state"] != "Obsolete"]))
+        from app.engineering import build_test_script, duplicate_automated_case, linked_case_reports, requirement_variant_index
+        active_dids = [dict(did, requirements=[row for row in did["requirements"] if row["state"] != "Obsolete"])
+                       for did in project["dids"]]
+        variants = requirement_variant_index(dict(
+            project, dids=active_dids,
+            communication=[row for row in project["communication"] if row["state"] != "Obsolete"],
+            diagnostic_services=[row for row in project["diagnostic_services"] if row["state"] != "Obsolete"]))
         required = {(identifier, variant) for identifier, names in variants.items() for variant in names}
-        covered = {(identifier, variant) for case in cases
+        covered = {(identifier, variant) for case in cases if case.get("state") != "Obsolete"
                    for identifier in case["requirements"] for variant in case["project_variants"]}
         self.assertEqual(covered, required)
-        self.assertEqual(len(cases), 36)
         for case in cases:
             self.assertIsNone(duplicate_automated_case(case, cases))
             self.assertTrue(case.get("automation_steps"), case["id"])
@@ -306,28 +390,83 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual(exported["case"]["id"], case["id"])
                 self.assertEqual(exported["case"]["revision"], case["revision"])
                 self.assertEqual(exported["project"], project_name)
-        timing = next(case for case in cases if case["id"] == "TC-006")["automation_steps"]
-        suppressed = next(i for i, step in enumerate(timing) if step.get("request") == "3E 80")
-        self.assertEqual(timing[suppressed]["expected"], "No response")
-        self.assertEqual(timing[suppressed + 2]["expected"], "62 F1 86 03")
-        positive = next(i for i, step in enumerate(timing) if step.get("request") == "3E 00")
-        self.assertEqual(timing[positive]["expected"], "7E 00")
-        self.assertEqual(timing[positive + 2]["expected"], "62 F1 86 03")
-        self.assertEqual(timing[-1]["expected"], "62 F1 86 01")
-        expected_checks = {
-            "TC-018": {"3E 01": "7F 3E 12", "3E 81": "7F 3E 12"},
-            "TC-033": {"3E 00": "7E 00"},
-            "TC-034": {"3E 80": "No response"},
-            "TC-035": {"3E": "7F 3E 13", "3E 00 00": "7F 3E 13", "3E 80 00": "7F 3E 13"},
-            "TC-036": {"3E 00 00": "7F 3E 13", "3E 01": "7F 3E 12"},
+        drive_rejection = next(case for case in cases if case["id"] == "TC-037")
+        self.assertEqual(drive_rejection["requirements"], ["136"])
+        vin_writes = [(step, written) for step, written in
+                      zip(drive_rejection["automation_steps"], drive_rejection["procedure_steps"])
+                      if step.get("request", "").startswith("2E F1 90 ")]
+        self.assertEqual(len(vin_writes), 2)
+        for step, written in vin_writes:
+            self.assertEqual(step["expected"], "7F 2E 22")
+            self.assertEqual((written["title"], written["expected"]),
+                             uds_step_text(step["request"], step["expected"]))
+        reusable_did_cases = {
+            "158": {"TC-005"}, "159": {"TC-044"}, "160": {"TC-003", "TC-045"}, "161": {"TC-046"},
+            "162": {"TC-047"}, "163": {"TC-013"}, "164": {"TC-004", "TC-008"},
         }
-        for identifier, expected in expected_checks.items():
-            steps = next(case for case in cases if case["id"] == identifier)["automation_steps"]
-            actual = {step["request"]: step["expected"] for step in steps
-                      if step.get("request", "").startswith("3E")}
-            self.assertEqual(actual, expected)
-        expiry = next(case for case in cases if case["id"] == "TC-036")["automation_steps"]
-        self.assertEqual(sum(step.get("expected") == "62 F1 86 01" for step in expiry), 2)
+        for identifier, expected in reusable_did_cases.items():
+            for variant in variants[identifier]:
+                reports = linked_case_reports(project, variant, identifier)
+                self.assertEqual({case["id"] for case, _ in reports}, expected)
+        length_requests = {step["request"] for case, _ in linked_case_reports(project, "DCM120", "160")
+                           for step in case["automation_steps"] if step.get("expected") == "7F 22 13"}
+        self.assertTrue({"22", "22 F1", "22 F1 51 00"} <= length_requests)
+        default_vin_rejection = next(case for case in cases if case["id"] == "TC-012")
+        self.assertEqual(default_vin_rejection["requirements"], ["63"])
+        self.assertEqual([step["expected"] for step in default_vin_rejection["automation_steps"]
+                          if step["request"].startswith("2E ")], ["7F 2E 31"])
+
+        service_rows = {row["id"]: row for row in project["diagnostic_services"] if row["id"] not in reusable_did_cases}
+        service_cases = [case for case in cases
+                         if case.get("state") != "Obsolete" and set(case["requirements"]) & service_rows.keys()]
+        tester_present_cases = {
+            "119": {"TC-033"}, "120": {"TC-034"}, "122": {"TC-035", "TC-066"}, "123": {"TC-018", "TC-067"},
+        }
+        for requirement_id, case_ids in tester_present_cases.items():
+            self.assertEqual({case["id"] for case in service_cases if requirement_id in case["requirements"]}, case_ids)
+        checks_by_requirement = {}
+        for case in service_cases:
+            links = set(case["requirements"]) & service_rows.keys()
+            self.assertEqual(len(links), 1, case["id"])
+            requirement_id = links.pop()
+            sid = service_rows[requirement_id]["section"].split("(0x")[1][:2]
+            steps = case["automation_steps"]
+            if sid == "11":
+                reset_requests = [step["title"] for step in case["procedure_steps"] if "$11" in step["title"]]
+                self.assertEqual(len(reset_requests), 1, case["id"])
+                continue
+            service_steps = [(index, step) for index, step in enumerate(steps)
+                             if step.get("request", "").split()[:1] == [sid]
+                             and not step["title"].startswith("Setup:")]
+            if requirement_id in tester_present_cases:
+                self.assertEqual([step["request"] for step in steps if step["title"].startswith("Setup:")],
+                                 ["10 01", "10 03"])
+                self.assertEqual(len({step["expected"] for _, step in service_steps}), 1, case["id"])
+                checks_by_requirement.setdefault(requirement_id, []).extend(
+                    (step["request"], step["expected"]) for _, step in service_steps)
+                continue
+            self.assertEqual(len(service_steps), 2 if requirement_id in {"154", "155", "157"} else 1, case["id"])
+            index, step = service_steps[0]
+            checks_by_requirement.setdefault(requirement_id, []).extend(
+                (service_step["request"], service_step["expected"]) for _, service_step in service_steps)
+            if requirement_id == "121":
+                self.assertEqual(steps[index + 1]["duration_ms"], 2200)
+                self.assertEqual(steps[index + 2]["expected"], "62 F1 86 03")
+            if requirement_id in ("121", "124"):
+                self.assertEqual(steps[-1]["expected"], "62 F1 86 01")
+
+        self.assertCountEqual(checks_by_requirement["154"], [
+            ("10 01", "50 01 00 32 01 F4"), ("10 03", "50 03 00 32 01 F4")])
+        self.assertCountEqual(checks_by_requirement["155"], [("10 81", "No response"), ("10 83", "No response")])
+        self.assertCountEqual(checks_by_requirement["157"], [("10", "7F 10 13"), ("10 01 00", "7F 10 13")])
+        self.assertCountEqual(checks_by_requirement["119"], [("3E 00", "7E 00")] * 2)
+        self.assertCountEqual(checks_by_requirement["120"], [("3E 80", "No response")] * 2)
+        self.assertCountEqual(checks_by_requirement["121"], [("3E 00", "7E 00"), ("3E 80", "No response")])
+        self.assertCountEqual(checks_by_requirement["122"],
+                              [(request, "7F 3E 13") for request in ("3E", "3E 00 00", "3E 80 00")] * 2)
+        self.assertCountEqual(checks_by_requirement["123"],
+                              [(request, "7F 3E 12") for request in ("3E 01", "3E 81")] * 2)
+        self.assertCountEqual(checks_by_requirement["124"], [("3E 00 00", "7F 3E 13"), ("3E 01", "7F 3E 12")])
 
     def test_shared_case_uses_requirement_variants_and_identifies_project_copies(self):
         from app.engineering import (build_test_script, case_in_project, duplicate_automated_case,
@@ -361,7 +500,8 @@ class ProjectTests(unittest.TestCase):
         reserved_ids = [
             int(row["id"])
             for snapshot in [*project["history"], project]
-            for entries in [snapshot.get("communication", []), *(did["requirements"] for did in snapshot["dids"])]
+            for entries in [snapshot.get("communication", []), snapshot.get("diagnostic_services", []),
+                            *(did["requirements"] for did in snapshot["dids"])]
             for row in entries
         ]
         self.assertEqual(next_requirement_id(project), max(reserved_ids) + 1)
@@ -371,6 +511,7 @@ class ProjectTests(unittest.TestCase):
             validate_project(invalid)
         exported = markdown_export(project)
         self.assertIn("## Communication", exported)
+        self.assertIn("## UDS services", exported)
         self.assertIn("7E1#0322F151", exported)
         self.assertIn("Radio-to-CAN route table", csv_export(project))
         baseline = copy.deepcopy(project)
@@ -396,8 +537,8 @@ class ProjectTests(unittest.TestCase):
             "24": "SCM110, LMCU100, RXU01",
             "57": "SCM110, LMCU100, RXU01",
             "115": "DCM120",
-            "116": "DCM120",
             "117": "DCM120",
+            "136": "DCM120",
         }
         for did in project["dids"]:
             for entry in did["requirements"]:
@@ -413,6 +554,22 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(timeout["project_variants"], "DCM120, SCM110, LMCU100, RXU01")
         self.assertIn("TesterPresent", timeout["acceptance"])
 
+    def test_project_with_archived_vin_requirements_can_be_saved(self):
+        from app.model import WORKING_PROJECT_PATH
+
+        project = load_project(WORKING_PROJECT_PATH)
+        archived_ids = {"116", "135", "137"}
+        self.assertTrue(archived_ids.isdisjoint(row["id"] for did in project["dids"]
+                                                for row in did["requirements"]))
+        self.assertTrue(archived_ids.issubset({row["id"] for snapshot in project["history"]
+                                              for did in snapshot["dids"] for row in did["requirements"]
+                                              if row["state"] == "Obsolete"}))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            updated = save_project(path, dict(project, title="Updated after archival"), project)
+            self.assertEqual(load_project(path), updated)
+            self.assertEqual(updated["history"][:-1], project["history"])
+
     def test_working_project_places_nrcs_with_their_request_service(self):
         from app.model import WORKING_PROJECT_PATH
 
@@ -420,7 +577,7 @@ class ProjectTests(unittest.TestCase):
         expected = {
             "F151": {"4", "8", "9", "36"},
             "F186": {"19", "20", "46"},
-            "F190": {"24", "25", "29", "30", "63"},
+            "F190": {"24", "25", "29", "30", "63", "136"},
         }
         for did in project["dids"]:
             heading = None
@@ -461,6 +618,9 @@ class ProjectTests(unittest.TestCase):
         row["contents"] += " Updated."
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "project.json"
+            with self.assertRaisesRegex(ValueError, "all three formal reviews"):
+                save_project(path, self.project, baseline)
+            row["state"] = "In Work"
             saved = save_project(path, self.project, baseline)
             self.assertEqual(saved["history"][0]["dids"][0]["requirements"][1]["revision"], "1")
             self.assertEqual(saved["dids"][0]["requirements"][1]["revision"], "2")
@@ -519,6 +679,10 @@ class ProjectTests(unittest.TestCase):
                 if field in ("did", "service"):
                     candidate["catalog"]["definitions"][0][field] = value
                     candidate["catalog"]["revision"] += 1
+                with self.assertRaisesRegex(ValueError, "all three formal reviews"):
+                    save_project(path, candidate, baseline)
+                for row in candidate["dids"][0]["requirements"]:
+                    row["state"] = "In Work"
                 saved = save_project(path, candidate, baseline)
                 self.assertEqual(saved["history"][0]["dids"], baseline["dids"])
                 self.assertTrue(all(row["revision"] == "2" for row in saved["dids"][0]["requirements"]))
@@ -533,6 +697,9 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "higher catalog revision"):
                 save_project(path, candidate, baseline)
             candidate["catalog"]["revision"] += 1
+            with self.assertRaisesRegex(ValueError, "all three formal reviews"):
+                save_project(path, candidate, baseline)
+            candidate["dids"][0]["requirements"][3]["state"] = "In Work"
             saved = save_project(path, candidate, baseline)
             self.assertEqual(load_project(path), saved)
             self.assertEqual(saved["history"][0]["catalog"], baseline["catalog"])

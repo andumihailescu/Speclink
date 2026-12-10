@@ -211,3 +211,179 @@ requirement under the NRC heading.
 The application fixtures use simulated interfaces. No Communication case run
 was written to the project. Physical UDS addressing, CAN arbitration, timing,
 steering and lamp observations remain pending.
+
+## Requirement formal review (2026-12-08)
+
+Use temporary projects for the review checks.
+
+| Workflow | Expected result |
+| --- | --- |
+| Diagnostic and Communication requirements | A requirement in In Work can be submitted as Ready for review. Information and Heading entries have no formal review. |
+| Decisions and comments | Each of the three reviewer roles can record a decision. Saving decisions leaves the item Ready for review. After all three are Reviewed, an explicit State change finalizes the same revision. |
+| Revision history | Returning a released requirement to In Work and resubmitting starts a new round. Prior decisions and comments remain available after reopening the saved project. |
+| Compatibility | Existing project files load with their original requirement IDs and states. An attempt to release an unreviewed requirement is rejected before the project file is written. |
+
+An independent temporary-project check loaded and saved the working catalog
+with all 37 existing releases intact. It verified that the application
+rejected an unreviewed release and a material edit to a released requirement
+without changing the saved copy. An offscreen Diagnostic check used the State
+cell and Formal review action, then verified the released revision after
+reopening the project. An offscreen Communication check submitted a
+requirement, added a comment and saved a rejection. It then recorded all
+three Reviewed decisions and verified the released revision and comment
+after reopening the project.
+
+The initial offscreen suite passed 75 of 76 tests. The remaining failure
+matched the baseline VIN initialization requirement under the NRC heading.
+After moving F190 requirement 57 under Read requirements → Functionality,
+the offscreen suite passed all 76 tests. The requirement's text, acceptance
+criteria, variants, state and revision were preserved.
+
+## F190 requirements review (2026-12-08)
+
+Codex performed the Embedded engineer and Test engineer reviews of
+requirements 30 and 116. Requirement 30's invalid ranges match the
+character checks in all four ECU sources. TC-014 now includes 0x00 and the
+DCM120 settled-Neutral and idle ESC preconditions. Its test script
+validated for each configured ECU. Requirement 116's criteria now include
+the Default Session rejection and the existing Extended Session inhibit
+and readback checks. The DCM120 native runner completed all 13 suites,
+including 260 UDS checks, with zero failures. Physical bench checks and
+execution of the revised TC-014 remain pending.
+
+## Communication testability audit (2026-12-08)
+
+The audit covered all 32 initially active Communication requirements.
+The working project now has 30 Communication requirements across 39
+requirement and ECU pairs. Each pair has a linked case with a host
+fixture, a wire-level check, or an isolated bench observation.
+TesterPresent and ECU Hard Reset now have 12 requirements under
+Diagnostic → UDS services, with their original linked cases.
+
+| Scope | Verification |
+| --- | --- |
+| Receive service and CAN faults | TC-019 through TC-021 link standard frame admission, two buffers under one interrupt, oversized DLC handling, and timed retries to application and register fixtures. |
+| Command transport | TC-022 through TC-024 cover ordering, inactivity, dispatch, STOP and unassigned requests. TC-038 exercises DCM120's 10 s absolute timeout with a synthetic progressing response. The RXU01 absolute limit remains an Information entry because its current exchange cannot exercise that boundary. |
+| Radio and control axes | TC-025 through TC-027 and TC-029 link peer validation, ACK behavior, axis publication and expiry, sequence recovery, and steering and throttle outputs to host or isolated bench checks. |
+| ISO-TP and lighting | TC-015 and TC-028 cover address pairs and transmit faults. TC-030 covers lamp input boundaries and brake expiry. |
+| Diagnostic services | TC-017 covers hard reset responses and reboot ordering. TesterPresent cases cover positive replies, suppression, NRCs and S3. TC-006 now crosses the original S3 deadline for both keepalive forms. |
+
+The DCM120, RXU01, SCM110 and LMCU100 host runners completed with zero
+failures in their maintained suites. Physical CAN, radio and PWM
+observations and bench reset checks remain pending. Prior catalog
+revisions retain obsolete Communication requirements 88–90.
+
+## Service authoring and images (2026-12-08)
+
+The UDS services and Communication workspaces use the DID page layout
+with a navigator on the left, the selected topic in the center and
+entry actions on the right. The Qt suite checks selection and searching
+by requirement ID. It attaches a large PNG to each workspace, verifies
+that the previews fit the Contents column, and reopens the saved JSON.
+
+Requirements 154–164 and TC-039 through TC-049 cover session selection,
+positive response suppression, unsupported session and truncated request
+handling, and the service-level read and write response formats and
+rejections. All new cases have separate, dollar-prefixed request and
+expected response rows. The model checks links and script exports for
+all four diagnostic ECUs. Bench execution of the new cases remains pending.
+
+## SIDS case atomicity (2026-12-09)
+
+Each SIDS case tests one scenario. Session selection can establish a
+precondition, and F186 reads can observe the consequences of the request
+under test. Use one case per malformed payload, suppression setting,
+session or reset operating condition when each has a distinct verdict.
+
+The working project preserves the previous cases and review comments in
+history. Revisions of requirements 118 and 148 use supply current and
+F186 as reset evidence. Revisions of 150 and 157 expect NRC `0x13` for
+both short and long payloads, with separate cases for each. TC-053 covers
+the trailing-byte rejection tracked in [SYS-FND-038](../../docs/FINDINGS.md#sys-fnd-038).
+
+The model verifies case links, distinct scenarios, and the scripted S3
+observations for 46 service cases across 151 applicable case and ECU pairs.
+The existing DCM120 UDS review executable reported 247 checks and zero
+failures. Hard-reset bench observations and ECU case execution remain pending.
+
+### DID case reuse and inline State editing
+
+The SID `0x22` and `0x2E` requirements now reuse existing DID coverage.
+Obsolete duplicate cases retain their IDs and history. Their links are
+displayed for obsolete requirements and excluded from active requirement backlinks.
+
+| Requirement | Active cases |
+| --- | --- |
+| 158, read response format | TC-005 |
+| 159, unsupported read DID | TC-044 |
+| 160, invalid read length | TC-003 and TC-045 |
+| 161, write response format | TC-012 |
+| 162, unsupported write DID | TC-047 |
+| 163, missing write data | TC-013 |
+| 164, read-only DID write | TC-004 and TC-008 |
+
+Qt exercises the State dropdown by clicking the cell in DIDs, SIDS and
+Communication. The regression checks that saving review decisions leaves
+the state at Ready for review, then releases the same revision using the
+dropdown and verifies the saved review history.
+
+The SIDS and Communication bulk-edit check uses the first-column
+checkboxes to select two entries. It verifies that checking rows does
+not modify the project, an invalid batch leaves all rows intact, and a
+valid batch preserves unchecked rows. The check narrows the search to
+one checked row and confirms that the hidden row keeps its original
+state. Changes and review rounds survive saving and reopening.
+
+## Diagnostic review and Communication bench coverage (2026-12-09)
+
+The embedded and test engineers reviewed the current revisions of all
+22 active SIDS requirements. The Owner had reviewed requirements 121, 124,
+150, 151 and 154–164, which were released. Requirements 118–120, 122,
+123, 148 and 149 remain Ready for review with both specialist decisions
+recorded. F190 DID requirements 24 and 57 also moved to Ready for review
+with both specialist decisions recorded. TC-010 exports for SCM110,
+LMCU100 and RXU01. The review validates the specifications and their
+test coverage. The updated SIDS catalog has
+34 active cases and 115 applicable case and ECU pairs. Their current
+revisions have no recorded physical execution.
+
+The DCM120 [reset plan](../../DCM120/docs/UDS_ISO14229_TEST_PLAN.md#ecu-hard-reset-verification)
+uses CAN and F186 observations before S3 expiry. Native fixtures provide
+evidence for reset authorization and transmit ordering. Observing an early
+return to Default Session establishes the diagnostic session behavior.
+Requirements 152 and 78 became Information 165 and 166 at the Owner's
+request. Their native evidence and original records are preserved.
+
+### Communication checks by available evidence
+
+The table assumes access to Simlink and the CAN adapter. Radio injection
+and physical PWM measurement are separate capabilities.
+
+| What the bench can observe | Requirement IDs | Evidence needed |
+| --- | --- | --- |
+| CAN traffic in Simlink | 92 | Capture the addressed ECU's F151 First Frame, tester Flow Control and ECU Consecutive Frame. Have another ECU connected when checking that it stays silent. The capture steps are in TC-015 and TC-028. |
+| CAN protocol behavior with a controlled sender | 80, 81, 85 | A tester that can send and withhold the exact frames can check ordering, timeout recovery and the unassigned-command reply. The current cases use host fixtures to control the stimulus and verify exact boundaries and dispatch effects. |
+| Lamp outputs | 130, 131, 147 | Observe the reverse and brake lamps while sending controlled mode and axes PDUs. The native fixture checks the exact 100 ms timeout and malformed-frame behavior. |
+| Steering and throttle outputs | 113, 114, 128, 129, 146 | Use an isolated setup with propulsion disconnected. SCM110's generated-output telemetry can check commanded steering. A PWM capture is needed to verify the physical waveform and its timing. Native fixtures cover exact code values and boundary timing. |
+| Radio and CAN correlation | 99, 101, 102, 104–106, 145 | Use a configurable ESP-NOW peer or a native fixture to generate the required sequence, timing, duplicate and malformed inputs. A CAN capture alone can confirm publication but cannot establish all radio admission and ACK outcomes. |
+| Internal fault handling and dispatch | 71, 74, 76, 77, 82, 83, 87, 96, 143, 144 | Use host stimuli and register, dispatch or output evidence. A wire trace alone cannot verify buffer servicing, SPI failure recovery, fresh TX2IF, internal dispatch counts or the synthetic absolute-timeout case. |
+
+The remaining Communication requirements retain their authoring states.
+The host fixtures and the owner's bench observations provide different
+parts of the acceptance evidence.
+
+## Service case review follow-up (2026-12-10)
+
+The Owner requested one normal and one suppressed session-control case.
+TC-039 and TC-040 now cover both session transitions, with F186 readback.
+TC-042 and TC-045 group short and long requests that share NRC 0x13.
+TC-012 covers the Default Session VIN rejection and checks preserved VIN
+contents. TC-046 covers positive F190 writes and exact readback on all
+four diagnostic variants. Consolidated cases remain in history.
+
+The embedded and test engineers reviewed the saved revisions of TC-012,
+TC-039, TC-040, TC-042, TC-045, TC-046 and TC-047. TC-040 requires one
+timestamped trace covering both physical CAN IDs to establish silence
+after each suppressed request and verify the final F186 01 before S3
+expiry. All 28 case and ECU exports validated. The seven cases await
+the Owner's decision. Physical execution remains pending.

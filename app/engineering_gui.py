@@ -26,15 +26,16 @@ from test_automation.handoff import notify_simlink
 from test_automation.results import read_results, result_directory
 from .engineering import (
     AUTOMATION_MODES, FORMAL_REVIEWERS, PROJECTS, READY_FOR_REVIEW, REVIEW_DECISIONS,
-    SECURITY_SAFETY_RELEVANCE, TEST_CATEGORIES, TEST_PRIORITIES, TEST_RESULT_LABELS, TEST_STATES,
-    TEST_STATE_CHOICES, VERDICTS, all_reviews_complete, apply_case_edit, automation_status,
+    SECURITY_SAFETY_RELEVANCE, TEST_CATEGORIES, TEST_PRIORITIES, TEST_RESULT_LABELS, TEST_STATES, TOPIC_ENTRY_GROUPS,
+    VERDICTS, all_reviews_complete, apply_case_edit, automation_status,
     build_executable_test_script, build_test_script, case_component, case_content_locked, case_display_id,
-    case_in_project, case_projects, case_snapshot, catalog_label, did_in_project, did_supports_service,
+    case_in_project, case_projects, case_snapshot, case_state_choices, catalog_label, did_in_project, did_supports_service,
     detected_automation_status, format_rows, linked_case_reports, project_case_runs,
     requirement_variant_index, service_codes, uds_step_text, validate_case_edit, validate_engineering_data,
 )
 from .icons import ACCENT, TEST_RESULT_COLORS, action_button, action_icon, test_result_icon
-from .model import WORKING_PROJECT_PATH, atomic_write
+from .requirement_cells import CheckRangeTable
+from .model import WORKING_PROJECT_PATH, atomic_write, validate_released_catalog_formats
 from .requirement_cells import WrappedRequirementDelegate
 
 CASE_RESULT_COLUMN = 6
@@ -90,8 +91,8 @@ class LinkedTestCell(QTextBrowser):
         event.ignore()
 
 
-def _table(labels, editable=False):
-    table = QTableWidget(0, len(labels))
+def _table(labels, editable=False, *, check_column=None):
+    table = QTableWidget(0, len(labels)) if check_column is None else CheckRangeTable(len(labels), check_column)
     table.setHorizontalHeaderLabels(labels)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -607,7 +608,7 @@ class EngineeringWorkspace:
             ("Last result", tuple(TEST_RESULT_LABELS[verdict] for verdict in (None, *VERDICTS))),
             ("Last build", ()),
         )
-        self.case_table = _table(tuple(label for label, _ in columns))
+        self.case_table = _table(tuple(label for label, _ in columns), check_column=0)
         header = self.case_table.horizontalHeader()
         self.case_table.verticalHeader().hide()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -691,6 +692,7 @@ class EngineeringWorkspace:
         actions.addWidget(self.bulk_edit_button)
         for caption, icon, description, handler in (
             ("Add test case", "test-pipe", "Write a test specification and link it to requirements.", self.add_case),
+            ("Delete test cases", "trash", "Delete checked cases, or the selected case if none are checked.", self.delete_cases),
             ("Open in Simlink", "file-export", "Load the selected case directly in Simlink Automated Tests.", self.open_in_simlink),
             ("Export test script", "file-export", "Save a portable copy of the selected case's automated steps.", self.export_test_script),
             ("Record run", "clipboard-check", "Log a verdict, build, and evidence from a completed or blocked test run.", self.record_run),
@@ -1043,9 +1045,12 @@ class EngineeringWorkspace:
         previous = self.case_table.currentRow()
         visible = 0
         applicable = 0
+        open_case_applicable = False
         for row, case in enumerate(self.project.get("test_cases", [])):
             applicable_case = (case_in_project(case, project, variants)
                                and case_component(case, communication_requirements) == component)
+            if case["id"] == self._rendered_case_id:
+                open_case_applicable = applicable_case
             matches = (applicable_case
                        and all(query in self.case_table.item(row, column).text().casefold()
                                for column, query in text_filters)
@@ -1059,6 +1064,7 @@ class EngineeringWorkspace:
         active = len(text_filters) + len(exact_filters)
         self.case_filter_button.setToolTip(f"Test case filters ({active} active)" if active else "Test case filters")
         self._restore_visible_row(self.case_table, previous)
+        return open_case_applicable
 
     def _clear_case_filters(self):
         for editor in self.case_filters:
@@ -1130,8 +1136,6 @@ class EngineeringWorkspace:
         project = self.window.selected_project
         index = self.case_table.currentRow()
         detail_open = self.test_pages.currentWidget() is self.case_page
-        displayed = self.case_table.item(index, 0)
-        displayed_id = displayed.data(Qt.ItemDataRole.UserRole) if displayed is not None else None
         checked_ids = {
             self.case_table.item(row, 0).data(Qt.ItemDataRole.UserRole)
             for row in range(self.case_table.rowCount())
@@ -1150,12 +1154,11 @@ class EngineeringWorkspace:
                 Qt.CheckState.Checked if case["id"] in checked_ids else Qt.CheckState.Unchecked
             )
             self._update_case_result(row, case)
-        self._apply_case_filters()
+        open_case_applicable = self._apply_case_filters()
         self._restore_visible_row(self.case_table, index)
         if detail_open:
-            selected = self.selected_case()
-            if selected is not None and displayed_id == selected["id"]:
-                self._render_case(self.case_draft or selected)
+            if open_case_applicable:
+                self._render_case(self.case_draft or self.selected_case())
             else:
                 self.show_case_list()
         index = self.catalog_table.currentRow()
@@ -1225,6 +1228,7 @@ class EngineeringWorkspace:
             self._apply_case_filters()
         self.window.refresh_linked_test_results()
         self.window.communication.refresh_linked_test_results()
+        self.window.diagnostic_services.refresh_linked_test_results()
 
     def _update_case_result(self, row, case):
         runs = self.project_runs(case, include_previous=True)
@@ -1262,28 +1266,33 @@ class EngineeringWorkspace:
         automatic = [report for script, report in results if script in scripts]
         return sorted([*runs, *automatic], key=lambda run: run.get("timestamp", "")) if automatic else runs
 
-    def linked_case_anchors(self, requirement_id):
+    def linked_case_anchors(self, requirement_id, *, include_obsolete=False):
         anchors = []
         for case, report in linked_case_reports(self.project, self.window.selected_project, requirement_id,
-                                                runs_for_case=self.project_runs):
+                                                runs_for_case=self.project_runs, include_obsolete=include_obsolete):
             case_id = case["id"]
             verdict = report["verdict"] if report else None
             url = QUrl()
             url.setScheme("speclink-test")
             url.setPath("/" + case_id)
+            state = " (Obsolete)" if case.get("state") == "Obsolete" else ""
             anchors.append(f'<a href="{escape(url.toString(), quote=True)}" style="color:{TEST_RESULT_COLORS[verdict]}" '
                            f'title="{TEST_RESULT_LABELS[verdict]}">'
-                           f'{escape(case_display_id(case_id))}: {escape(case["title"])}</a>')
+                           f'{escape(case_display_id(case_id))}: {escape(case["title"])}{state}</a>')
         return anchors
 
     def _replace(self, key, value):
-        validate_engineering_data(dict(self.project, **{key: value}))
+        candidate = dict(self.project, **{key: value})
+        validate_engineering_data(candidate)
+        if key == "catalog":
+            validate_released_catalog_formats(self.project, candidate)
         self.project[key] = value
         self.window._set_dirty()
         self.refresh()
         self.window.load_details()
         if key == "test_cases":
             self.window.communication.refresh()
+            self.window.diagnostic_services.refresh()
 
     def open_cases(self, identifiers):
         if self.case_draft is not None and self.case_draft["id"] not in identifiers:
@@ -1305,6 +1314,12 @@ class EngineeringWorkspace:
                 break
 
     def selected_case(self):
+        if self.test_pages.currentWidget() is self.case_page:
+            return next((case for case in self.project.get("test_cases", [])
+                         if case["id"] == self._rendered_case_id), None)
+        return self._selected_list_case()
+
+    def _selected_list_case(self):
         index = self.case_table.currentRow()
         cases = self.project.get("test_cases", [])
         return cases[index] if 0 <= index < len(cases) and not self.case_table.isRowHidden(index) else None
@@ -1314,7 +1329,7 @@ class EngineeringWorkspace:
         return case is not None and case_content_locked(case)
 
     def show_case_details(self):
-        case = self.selected_case()
+        case = self._selected_list_case()
         if case is not None:
             opening_case = (self.test_pages.currentWidget() is not self.case_page
                             or self._rendered_case_id != case["id"])
@@ -1350,7 +1365,7 @@ class EngineeringWorkspace:
             editor.setCurrentIndex(max(0, editor.findData(value)))
         state = self.case_attribute_editors["state"]
         saved = self.selected_case() or case
-        allowed = TEST_STATE_CHOICES[saved.get("state", "New")]
+        allowed = case_state_choices(saved)
         for index in range(state.count()):
             available = state.itemData(index) in allowed
             state.model().item(index).setEnabled(available)
@@ -1428,7 +1443,7 @@ class EngineeringWorkspace:
             editor.setEnabled(reviewing)
         self.case_review_comment_button.setEnabled(reviewing)
         if reviewing and all_reviews_complete(decisions):
-            status = "All three reviewers marked Reviewed. Save the case to approve this revision."
+            status = "All three reviews are complete. Save these decisions, then the Owner can set State to Approved."
         elif reviewing and "Rejected" in decisions.values():
             status = "A reviewer rejected this revision. You can edit the case and update the review decision."
         elif reviewing:
@@ -1515,7 +1530,7 @@ class EngineeringWorkspace:
         editor = self.case_attribute_editors[field]
         value = editor.currentData()
         saved = self.selected_case()
-        if ((field == "state" and value not in TEST_STATE_CHOICES[saved.get("state", "New")])
+        if ((field == "state" and value not in case_state_choices(saved))
                 or (field != "state" and self._case_content_locked())):
             self._render_case(case)
             return
@@ -1600,7 +1615,7 @@ class EngineeringWorkspace:
             content.setHtml(escape(requirement["contents"]).replace("\n", "<br>"))
         if requirement["acceptance"]:
             content.append("<h3>Acceptance criteria</h3>" + escape(requirement["acceptance"]).replace("\n", "<br>"))
-        anchors = self.linked_case_anchors(requirement["id"])
+        anchors = self.linked_case_anchors(requirement["id"], include_obsolete=requirement["state"] == "Obsolete")
         if anchors:
             content.append("<h3>Linked tests</h3>" + ", ".join(anchors))
 
@@ -1619,7 +1634,7 @@ class EngineeringWorkspace:
     def _case_requirement_index(self):
         requirements = {row["id"]: (did, row) for did in self.project["dids"] for row in did["requirements"]
                         if row["type"] == "Requirement"}
-        requirements.update({row["id"]: (None, row) for row in self.project.get("communication", [])
+        requirements.update({row["id"]: (None, row) for group in TOPIC_ENTRY_GROUPS for row in self.project.get(group, [])
                              if row["type"] == "Requirement"})
         return requirements
 
@@ -1768,7 +1783,7 @@ class EngineeringWorkspace:
         selected = [case for case in cases if case["id"] in checked]
         states = {case.get("state", "New") for case in selected}
         state_choices = tuple(state for state in TEST_STATES
-                              if states != {state} and all(state in TEST_STATE_CHOICES[old] for old in states))
+                              if states != {state} and all(state in case_state_choices(case) for case in selected))
         fields = [(field, label, LEAVE_UNCHANGED, (LEAVE_UNCHANGED, *choices))
                   for field, label, choices in (("state", "State", state_choices), *CASE_ATTRIBUTE_FIELDS)]
 
@@ -1825,13 +1840,35 @@ class EngineeringWorkspace:
 
         _edit(self.window, f"Bulk edit ({len(selected)} selected)", fields, save, extra=variant_panel)
 
+    def delete_cases(self):
+        if not self.require_case_resolution():
+            return
+        identifiers = {item.data(Qt.ItemDataRole.UserRole) for item in self._visible_case_ids()
+                       if item.checkState() == Qt.CheckState.Checked}
+        selected = self.selected_case()
+        if not identifiers and selected is not None:
+            identifiers.add(selected["id"])
+        if not identifiers:
+            return
+        cases = self.project.get("test_cases", [])
+        locked = {case["id"] for case in [*cases, *self.window.baseline.get("test_cases", [])]
+                  if case_content_locked(case)}
+        if identifiers & locked:
+            QMessageBox.warning(self.window, "Delete test cases", "Save approved cases in In Work before deleting them.")
+            return
+        if not self.window.confirm_catalog_deletion("test cases", identifiers):
+            return
+        self._replace("test_cases", [case for case in cases if case["id"] not in identifiers])
+        self.window.deleted_case_ids.update(identifiers)
+
     def add_case(self):
         if not self.require_case_resolution():
             return
         self.window.commit_table_editor()
         cases = self.project.get("test_cases", [])
         number = 1
-        used = {item["id"] for item in cases}
+        used = {item["id"] for snapshot in [*self.project["history"], self.project]
+                for item in snapshot.get("test_cases", [])} | self.window.deleted_case_ids
         while f"TC-{number:03d}" in used:
             number += 1
         case = {"id": f"TC-{number:03d}", "revision": 1, "title": "", "requirements": [],
@@ -1954,10 +1991,11 @@ class EngineeringWorkspace:
     def record_run(self):
         if not self.require_case_resolution():
             return
-        index = self.case_table.currentRow()
-        if self.selected_case() is None:
+        case = self.selected_case()
+        if case is None:
             return
         cases = copy.deepcopy(self.project["test_cases"])
+        index = next(i for i, item in enumerate(cases) if item["id"] == case["id"])
         case = cases[index]
         fields = [("build", "ECU build / environment", "", ""),
                   ("catalog", "Catalog used (confirm revision)", catalog_label(self.project), ""),

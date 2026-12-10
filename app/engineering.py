@@ -10,6 +10,7 @@ from test_automation import (
 
 
 PROJECTS = ("DCM120", "SCM110", "LMCU100", "RXU01", "TXU01")
+TOPIC_ENTRY_GROUPS = {"diagnostic_services": "UDS services", "communication": "Communication"}
 CASE_FIELDS = ("id", "revision", "title", "requirements", "preconditions", "steps", "expected")
 SCRIPT_OPTIONAL_FIELDS = ("project_variants", "automation_steps")
 OPTIONAL_CASE_FIELDS = (*SCRIPT_OPTIONAL_FIELDS, "description", "postconditions", "state",
@@ -73,7 +74,8 @@ def requirement_variant_index(snapshot):
                 for did in snapshot.get("dids", []) for row in did["requirements"]
                 if row["type"] == "Requirement"}
     variants.update({row["id"]: _variant_names(row["project_variants"])
-                     for row in snapshot.get("communication", []) if row["type"] == "Requirement"})
+                     for group in TOPIC_ENTRY_GROUPS for row in snapshot.get(group, [])
+                     if row["type"] == "Requirement"})
     return variants
 
 
@@ -116,12 +118,13 @@ def uds_step_text(request, expected):
     return action, result
 
 
-def linked_case_reports(snapshot, project, requirement_id, *, runs_for_case=None):
+def linked_case_reports(snapshot, project, requirement_id, *, runs_for_case=None, include_obsolete=False):
     """Return each applicable linked case and its latest report covering the requirement."""
     variants = requirement_variant_index(snapshot)
     reports = []
     for case in snapshot.get("test_cases", []):
-        if requirement_id not in case["requirements"] or not case_in_project(case, project, variants):
+        if ((case.get("state") == "Obsolete" and not include_obsolete) or requirement_id not in case["requirements"]
+                or not case_in_project(case, project, variants)):
             continue
         runs = project_case_runs(case, project) if runs_for_case is None else runs_for_case(case)
         report = next((run for run in reversed(runs)
@@ -227,13 +230,24 @@ def all_reviews_complete(decisions):
     return all(decisions.get(reviewer) == "Reviewed" for reviewer in FORMAL_REVIEWERS)
 
 
+def current_review_complete(revision, reviews):
+    return bool(reviews) and reviews[-1]["revision"] == revision and all_reviews_complete(reviews[-1]["decisions"])
+
+
+def case_state_choices(case):
+    state = case.get("state", "New")
+    choices = TEST_STATE_CHOICES[state]
+    if state == READY_FOR_REVIEW and current_review_complete(case["revision"], case.get("formal_reviews", [])):
+        return (*choices, "Approved")
+    return choices
+
+
 def case_content_locked(case):
     return case.get("state") == "Approved"
 
 
 def validate_case_edit(saved, proposed):
-    state = saved.get("state", "New")
-    if proposed.get("state", "New") not in TEST_STATE_CHOICES[state]:
+    if proposed.get("state", "New") not in case_state_choices(saved):
         raise ValueError(f"{saved['id']}: choose a state available for this test case.")
     if case_content_locked(saved):
         editable = {"state"}
@@ -251,26 +265,29 @@ def apply_case_edit(saved, proposed, cases):
         return saved
     updated = dict(proposed)
     state = proposed.get("state", "New")
-    staying_in_review = saved.get("state") == state == READY_FOR_REVIEW
+    same_reviewed_revision = saved.get("state") == READY_FOR_REVIEW and state in (READY_FOR_REVIEW, "Approved")
     updated["revision"] = saved["revision"]
     other_fields = (saved.keys() | proposed.keys()) - {"formal_reviews"}
     if any(saved.get(key) != proposed.get(key) for key in other_fields):
         duplicate = duplicate_automated_case(updated, cases)
         if duplicate:
             raise ValueError(f"{saved['id']}: reuse {duplicate} for this procedure.")
-        if not staying_in_review:
+        if not same_reviewed_revision:
             updated["revision"] = saved["revision"] + 1
             if state == READY_FOR_REVIEW:
                 review = {"revision": updated["revision"], "decisions": {}, "comments": []}
                 updated["formal_reviews"] = [*updated.get("formal_reviews", []), review]
-    if staying_in_review and all_reviews_complete(updated["formal_reviews"][-1]["decisions"]):
-        updated["state"] = "Approved"
+    _validate_formal_reviews(updated)
     return updated
 
 
 def _validate_formal_reviews(case):
-    reviews = case.get("formal_reviews", [])
-    message = f"{case['id']}: invalid formal review history."
+    validate_formal_reviews(case["id"], case["revision"], case.get("state", "New"),
+                            case.get("formal_reviews", []), "Approved")
+
+
+def validate_formal_reviews(identifier, current_revision, state, reviews, accepted_state):
+    message = f"{identifier}: invalid formal review history."
     if not isinstance(reviews, list):
         raise ValueError(message)
     previous_revision = 0
@@ -278,20 +295,19 @@ def _validate_formal_reviews(case):
         if not isinstance(review, dict) or set(review) != {"revision", "decisions", "comments"}:
             raise ValueError(message)
         revision, decisions, comments = review["revision"], review["decisions"], review["comments"]
-        if (type(revision) is not int or not previous_revision < revision <= case["revision"]
+        if (type(revision) is not int or not previous_revision < revision <= current_revision
                 or not isinstance(decisions, dict) or set(decisions) - FORMAL_REVIEWERS.keys()
                 or any(decision not in REVIEW_DECISIONS for decision in decisions.values())
                 or not isinstance(comments, list)
                 or any(not isinstance(comment, str) or not comment.strip() for comment in comments)):
             raise ValueError(message)
         previous_revision = revision
-    state = case.get("state", "New")
-    current = bool(reviews) and previous_revision == case["revision"]
+    current = bool(reviews) and previous_revision == current_revision
     complete = current and all_reviews_complete(reviews[-1]["decisions"])
-    if state == READY_FOR_REVIEW and (not current or complete):
-        raise ValueError(f"{case['id']}: Ready for review requires an open review of the current revision.")
-    if state == "Approved" and reviews and not complete:
-        raise ValueError(f"{case['id']}: approval requires all three reviewers on the current revision.")
+    if state == READY_FOR_REVIEW and not current:
+        raise ValueError(f"{identifier}: Ready for review requires a review of the current revision.")
+    if state == accepted_state and reviews and not complete:
+        raise ValueError(f"{identifier}: approval requires all three reviewers on the current revision.")
 
 
 def automation_status(case):

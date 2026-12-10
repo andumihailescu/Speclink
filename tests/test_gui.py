@@ -5,14 +5,18 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QPoint, Qt, QUrl
+from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QGroupBox, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStyle, QStyleOptionButton, QStyleOptionViewItem, QTableWidget, QTextBrowser
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStyle, QStyleOptionButton, QStyleOptionViewItem, QTableWidget, QTextBrowser
 
+from app.engineering import READY_FOR_REVIEW
 from app.engineering_gui import TestStepsEditor
 from app.gui import RequirementsWindow
 from app.icons import ACCENT, TEST_RESULT_COLORS
-from app.model import WORKING_PROJECT_PATH, blank_did, load_project
+from app.model import WORKING_PROJECT_PATH, blank_did, blank_requirement, load_project
+from app.requirement_images import RequirementImagesDialog
+from app.requirement_review_gui import RequirementReviewDialog
 from project_fixture import diagnostic_workspace
 from test_automation import validate_script
 
@@ -43,6 +47,17 @@ class GuiTests(unittest.TestCase):
         return next(index for index, row in enumerate(self.window.active_did["requirements"])
                     if row["id"] == identifier)
 
+    def click_checkbox(self, table, row, column, modifiers=Qt.KeyboardModifier.NoModifier):
+        item = table.item(row, column)
+        table.scrollToItem(item)
+        self.qt.processEvents()
+        option = QStyleOptionViewItem()
+        option.initFrom(table)
+        option.rect = table.visualItemRect(item)
+        option.features = QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+        indicator = table.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, table)
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifiers, pos=indicator.center())
+
     def edit_statement(self, text):
         table = self.window.table
         index = self.row_index("1")
@@ -68,6 +83,88 @@ class GuiTests(unittest.TestCase):
         self.window.search.setText("Software version")
         self.assertTrue(self.window.requirements_panel.isEnabled())
 
+    def test_diagnostic_catalog_search_selects_exact_requirement_in_project(self):
+        project = diagnostic_workspace()
+        vin = blank_did("DCM120", "F190", "Vehicle identification number")
+        vin["requirements"].append(dict(blank_requirement(57), project_variants="SCM110"))
+        project["dids"][0]["requirements"].append(blank_requirement(570))
+        project["dids"].append(vin)
+        window = self.window
+        window.replace_project(project, None)
+
+        window.search.setText("57")
+        self.assertEqual(window.catalog.count(), 0)
+        window.project_selector.setCurrentText("SCM110")
+        window.search.setText(" 057 ")
+        self.assertEqual(window.catalog.count(), 1)
+        self.assertEqual(window.active_did["did"], "F190")
+        self.assertEqual(window.table.currentItem().text(), "57")
+
+        window.search.setText("570")
+        self.assertEqual(window.catalog.count(), 1)
+        self.assertEqual(window.active_did["did"], "F151")
+        self.assertEqual(window.table.currentItem().text(), "570")
+        window.search.setText("0xF151")
+        self.assertEqual(window.catalog.count(), 1)
+        self.assertEqual(window.active_did["did"], "F151")
+
+    def test_refresh_project_loads_disk_changes_and_keeps_requirement_in_view(self):
+        project = diagnostic_workspace()
+        window = self.window
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            window.replace_project(load_project(path), path)
+            window.project_selector.setCurrentText("SCM110")
+            window.search.setText("Software version")
+            window.table.setCurrentCell(self.row_index("1"), 0)
+            entry = next(row for row in project["dids"][0]["requirements"] if row["id"] == "1")
+            entry["contents"] = "Updated on disk."
+            project["dids"].insert(0, blank_did("SCM110", "F190", "Vehicle identification number"))
+            path.write_text(json.dumps(project), encoding="utf-8")
+
+            QTest.mouseClick(window.refresh_button, Qt.MouseButton.LeftButton)
+
+            self.assertEqual(window.selected_project, "SCM110")
+            self.assertEqual(window.active_did["did"], "F151")
+            self.assertEqual(window.search.text(), "Software version")
+            self.assertEqual(window.table.currentItem().text(), "1")
+            self.assertEqual(window.table.item(self.row_index("1"), 2).text(), "Updated on disk.")
+            self.assertEqual(window.baseline, project)
+            self.assertFalse(window.dirty)
+
+    def test_refresh_project_protects_unsaved_edits_and_handles_invalid_json(self):
+        project = diagnostic_workspace()
+        window = self.window
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            window.replace_project(load_project(path), path)
+            row = self.row_index("1")
+            window.table.item(row, 2).setText("Unsaved edit.")
+            self.assertTrue(window.dirty)
+
+            with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Cancel):
+                window.refresh_button.click()
+            self.assertEqual(window.active_did["requirements"][row]["contents"], "Unsaved edit.")
+
+            path.write_text("{", encoding="utf-8")
+            with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Discard):
+                with patch.object(window, "show_error") as show_error:
+                    window.refresh_button.click()
+                show_error.assert_called_once()
+                self.assertEqual(window.active_did["requirements"][row]["contents"], "Unsaved edit.")
+                self.assertTrue(window.dirty)
+
+                project["dids"][0]["requirements"][row]["contents"] = "External edit."
+                path.write_text(json.dumps(project), encoding="utf-8")
+                window.refresh_button.click()
+            self.assertEqual(window.active_did["requirements"][row]["contents"], "External edit.")
+            self.assertEqual(load_project(path), project)
+            self.assertFalse(window.dirty)
+            window.replace_project(project, None)
+            self.assertFalse(window.refresh_button.isEnabled())
+
     def test_communication_component_filters_and_edits_the_selected_project(self):
         window = self.window
         window.replace_project(load_project(WORKING_PROJECT_PATH), None)
@@ -75,9 +172,9 @@ class GuiTests(unittest.TestCase):
         view = window.communication
         self.assertIs(window.requirements_views.currentWidget(), view)
         topic = "ESP-NOW acknowledgements and retries"
-        self.assertEqual(view.section.findText(topic), -1)
+        self.assertFalse(view.topics.findItems(topic, Qt.MatchFlag.MatchExactly))
         window.project_selector.setCurrentText("RXU01")
-        view.section.setCurrentText(topic)
+        view.topics.setCurrentItem(view.topics.findItems(topic, Qt.MatchFlag.MatchExactly)[0])
         view.search.setText("ACK correlation")
         self.assertEqual(view.entries.rowCount(), 2)
         self.assertEqual(view.entries.item(0, 0).text(), topic)
@@ -99,6 +196,176 @@ class GuiTests(unittest.TestCase):
         self.assertIn("Review note", view.entries.item(view.entries.currentRow(), 2).text())
         window.component_selector.setCurrentText("Diagnostic")
         self.assertEqual(window.catalog.count(), 3)
+
+    def test_requirements_can_attach_and_resize_images(self):
+        project = diagnostic_workspace()
+        project["dids"][0]["requirements"] = [blank_requirement(1, "Observe the DID reply.")]
+        project["test_cases"].clear()
+        topic_entry = dict(id="30", section="DiagnosticSessionControl (0x10)", title="Session example",
+                           type="Requirement", project_variants="DCM120", state="In Work", revision="1",
+                           contents="Observe the session reply.", acceptance="Compare the reply.", source="")
+        project.update(diagnostic_services=[topic_entry],
+                       communication=[dict(topic_entry, id="31", section="CAN interface")])
+        window = self.window
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            source = Path(directory) / "sample.png"
+            original = QImage(3200, 800, QImage.Format.Format_RGB32)
+            original.fill(Qt.GlobalColor.red)
+            self.assertTrue(original.save(str(source)))
+            window.replace_project(project, path)
+
+            def attach(dialog):
+                self.assertIsInstance(dialog, RequirementImagesDialog)
+                with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(source)], "")):
+                    dialog._add_images()
+                self.assertEqual(dialog.images_list.count(), 1)
+                self.assertEqual(dialog.preview.pixmap().size().width(), 480)
+                dialog.accept()
+                return dialog.result()
+
+            did_row = self.row_index("1")
+            window.table.setCurrentCell(did_row, 0)
+            with patch.object(QDialog, "exec", new=attach):
+                window.entry_images_button.click()
+                window.diagnostic_services.refresh(preferred_id="30")
+                window.diagnostic_services.images_button.click()
+                window.communication.refresh(preferred_id="31")
+                window.communication.images_button.click()
+            for table, index in ((window.table, did_row),
+                                 (window.diagnostic_services.entries, window.diagnostic_services.entries.currentRow()),
+                                 (window.communication.entries, window.communication.entries.currentRow())):
+                preview = table.cellWidget(index, 2)
+                self.assertIsNotNone(preview)
+                self.assertIn("data:image/png;base64,", preview.text())
+                old_width = table.columnWidth(2)
+                self.assertGreater(old_width, 200)
+                table.setColumnWidth(2, 200)
+                self.qt.processEvents()
+                self.assertTrue('width="184" height="46"' in preview.text())
+                self.assertGreaterEqual(table.rowHeight(index), 69)
+            did_preview = window.table.cellWidget(did_row, 2).grab().toImage()
+            self.assertTrue(any(did_preview.pixelColor(20, y) == QColor(Qt.GlobalColor.red)
+                                for y in range(did_preview.height())))
+            self.assertTrue(window.save())
+            loaded = load_project(path)
+            self.assertEqual(loaded["dids"][0]["requirements"][did_row]["images"],
+                             loaded["diagnostic_services"][0]["images"])
+            self.assertEqual(loaded["communication"][0]["images"][0]["name"], source.name)
+
+    def test_requirements_use_the_same_inline_state_and_review_flow(self):
+        window = self.window
+        project = copy.deepcopy(window.project)
+        project["communication"] = [
+            {"id": "30", "section": "CAN", "title": "Synthetic timing", "type": "Requirement",
+             "project_variants": "DCM120", "state": "In Work", "contents": "Report the timing.",
+             "acceptance": "Capture timestamp.", "source": "Fixture", "revision": "1"}
+        ]
+        project["diagnostic_services"] = [dict(project["communication"][0], id="31",
+                                               section="DiagnosticSessionControl (0x10)")]
+        window.replace_project(project, None)
+
+        def finish(dialog, button):
+            dialog.findChild(QDialogButtonBox).button(button).click()
+            return dialog.result()
+
+        def formal_review(owner_decision, add_comment=False, save=True):
+            def edit(dialog):
+                if dialog.windowTitle() == "Add review comment":
+                    dialog.findChild(QPlainTextEdit).setPlainText("Check the measured value.")
+                    return finish(dialog, QDialogButtonBox.StandardButton.Ok)
+                self.assertIsInstance(dialog, RequirementReviewDialog)
+                for role, editor in dialog.editors.items():
+                    editor.setCurrentText(owner_decision if role == "owner" else "Reviewed")
+                    editor.activated.emit(editor.currentIndex())
+                if add_comment:
+                    dialog.add_comment.click()
+                button = QDialogButtonBox.StandardButton.Save if save else QDialogButtonBox.StandardButton.Cancel
+                return finish(dialog, button)
+            return edit
+
+        def inline_state(table, index, state):
+            item = table.item(index, 6)
+            table.scrollToItem(item)
+            self.qt.processEvents()
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualItemRect(item).center())
+            self.qt.processEvents()
+            combo = next(editor for editor in table.viewport().findChildren(QComboBox) if editor.isVisible())
+            self.assertTrue(combo.view().isVisible())
+            self.assertEqual(combo.findText("Released") >= 0, state in ("In Work", "Released"))
+            option = combo.view().model().index(combo.findText(state), 0)
+            combo.view().scrollTo(option)
+            QTest.mouseClick(combo.view().viewport(), Qt.MouseButton.LeftButton,
+                             pos=combo.view().visualRect(option).center())
+            self.qt.processEvents()
+
+        window.table.setCurrentCell(self.row_index("10"), 2)
+        self.assertFalse(window.review_entry_button.isEnabled())
+        for component, workspace, review_button in (
+                ("Diagnostic", None, window.review_entry_button),
+                ("Diagnostic", window.diagnostic_services, window.diagnostic_services.review_button),
+                ("Communication", window.communication, window.communication.review_button)):
+            with self.subTest(view=workspace.group if workspace else "DIDs"):
+                window.component_selector.setCurrentText(component)
+                if workspace is window.diagnostic_services:
+                    window.diagnostic_requirements.setCurrentWidget(workspace)
+
+                def change_state(state):
+                    if workspace is None:
+                        inline_state(window.table, self.row_index("1"), state)
+                    else:
+                        inline_state(workspace.entries, workspace.entries.currentRow(), state)
+
+                def row():
+                    if workspace is None:
+                        return window.active_did["requirements"][self.row_index("1")]
+                    return workspace._selected_record()
+
+                change_state(READY_FOR_REVIEW)
+                self.assertTrue(review_button.isEnabled())
+                revision = row()["revision"]
+                with patch.object(QDialog, "exec", new=formal_review("Rejected", True, False)):
+                    review_button.click()
+                self.assertEqual(row()["formal_reviews"][0]["comments"], [])
+                with patch.object(QDialog, "exec", new=formal_review("Rejected", True)):
+                    review_button.click()
+                self.assertEqual(row()["state"], READY_FOR_REVIEW)
+                self.assertEqual(row()["formal_reviews"][0]["comments"], ["Check the measured value."])
+                with patch.object(QDialog, "exec", new=formal_review("Reviewed")):
+                    review_button.click()
+                self.assertEqual(row()["state"], READY_FOR_REVIEW)
+                change_state("Released")
+                self.assertEqual(row()["state"], "Released")
+                self.assertEqual(row()["revision"], revision)
+                if workspace is None:
+                    flags = window.table.item(self.row_index("1"), 2).flags()
+                    self.assertFalse(flags & Qt.ItemFlag.ItemIsEditable)
+                    self.assertTrue(window.fields["data_length"].isReadOnly())
+                change_state("In Work")
+                change_state(READY_FOR_REVIEW)
+                self.assertEqual(row()["formal_reviews"][0]["comments"], ["Check the measured value."])
+                self.assertEqual(row()["formal_reviews"][1]["decisions"], {})
+
+                def delete_previous_comment(dialog):
+                    dialog.round_selector.setCurrentIndex(1)
+                    self.assertFalse(dialog.editors["owner"].isEnabled())
+                    self.assertEqual(dialog.editors["owner"].currentText(), "Reviewed")
+                    next(button for button in dialog.findChildren(QPushButton) if button.text() == "Delete").click()
+                    return finish(dialog, QDialogButtonBox.StandardButton.Save)
+
+                with patch.object(QDialog, "exec", new=delete_previous_comment):
+                    review_button.click()
+                self.assertEqual(row()["formal_reviews"][0]["comments"], [])
+                self.assertEqual(row()["formal_reviews"][0]["decisions"]["owner"], "Reviewed")
+
+        with tempfile.TemporaryDirectory() as directory:
+            window.path = Path(directory) / "project.json"
+            self.assertTrue(window.save())
+            reloaded = load_project(window.path)
+            for requirement in (reloaded["dids"][0]["requirements"][self.row_index("1")],
+                                reloaded["diagnostic_services"][0], reloaded["communication"][0]):
+                self.assertEqual(requirement["state"], READY_FOR_REVIEW)
+                self.assertEqual(len(requirement["formal_reviews"]), 2)
 
     def test_database_edits_the_selected_did_and_syncs_requirements(self):
         window = self.window
@@ -205,17 +472,20 @@ class GuiTests(unittest.TestCase):
                 {"verdict": "Pass", "build": "legacy DCM build", "specification": snapshot},
                 {"verdict": "Fail", "build": "SCM build", "project": "SCM110", "specification": snapshot},
             ])
-            for project, count, verdict in (("DCM120", 22, "Passed"), ("SCM110", 21, "Failed"),
-                                            ("LMCU", 21, "Not executed"), ("RXU01", 21, "Not executed"),
-                                            ("TXU01", 0, "Not executed")):
+            for project, verdict in (("DCM120", "Passed"), ("SCM110", "Failed"), ("LMCU", "Not executed"),
+                                     ("RXU01", "Not executed"), ("TXU01", "Not executed")):
                 with self.subTest(project=project):
                     window.project_selector.setCurrentText(project)
                     workspace.refresh()
                     self.assertEqual(table.rowCount(), len(window.project["test_cases"]))
                     visible = [row for row in range(table.rowCount()) if not table.isRowHidden(row)]
-                    self.assertEqual(len(visible), count)
-                    if count:
-                        self.assertIn("018", [table.item(row, 0).text() for row in visible])
+                    visible_ids = [table.item(row, 0).text() for row in visible]
+                    expected_ids = [case["id"].removeprefix("TC-") for case in window.project["test_cases"]
+                                    if case["title"].startswith("SWRT_SENS_DIAG_")
+                                    and window.selected_project in case["project_variants"]]
+                    self.assertCountEqual(visible_ids, expected_ids)
+                    if expected_ids:
+                        self.assertIn("018", visible_ids)
                         self.assertEqual(table.item(visible[0], 0).text(), "001")
                         self.assertEqual(table.item(visible[0], 6).toolTip(), verdict)
             window.project_selector.setCurrentText("RXU01")
@@ -388,7 +658,7 @@ class GuiTests(unittest.TestCase):
         window.component_selector.setCurrentText("Communication")
         self.assertIs(window.workspaces.currentWidget(), workspace.tests)
         self.assertIs(workspace.test_pages.currentWidget(), table)
-        self.assertEqual(visible_ids(), {"015", "019", "021", "022", "023", "027"})
+        self.assertEqual(visible_ids(), {"015", "019", "021", "022", "023", "027", "038"})
         window.project_selector.setCurrentText("SCM110")
         self.assertEqual(visible_ids(), {"028", "029"})
         window.project_selector.setCurrentText("LMCU")
@@ -415,7 +685,7 @@ class GuiTests(unittest.TestCase):
             window.component_selector.setCurrentText("Communication")
             for requirement_id in ("92", "96"):
                 with self.subTest(project=project, requirement=requirement_id):
-                    window.workspaces.setCurrentWidget(window.requirements_views)
+                    window.workspaces.setCurrentWidget(window.requirements_workspace)
                     view.refresh(preferred_id=requirement_id)
                     self.assertEqual(view.selected_id, requirement_id)
                     cell = view.entries.cellWidget(view.entries.currentRow(), column)
@@ -438,29 +708,50 @@ class GuiTests(unittest.TestCase):
                         workspace.case_requirements.cellClicked.emit(row, 0)
                     self.assertEqual(workspace.selected_case()["id"], "TC-015")
 
-    def test_communication_topic_headings_follow_filters_and_preserve_selection(self):
-        window = self.window
-        window.replace_project(load_project(WORKING_PROJECT_PATH), None)
-        view = window.communication
+    def test_diagnostic_service_topics_follow_filters_and_preserve_selection(self):
+        window = RequirementsWindow(WORKING_PROJECT_PATH)
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.close)
+        window.component_selector.setCurrentText("Diagnostic")
+        view = window.diagnostic_services
+        window.diagnostic_requirements.setCurrentWidget(view)
+        self.assertEqual(window.diagnostic_tabs.tabText(window.diagnostic_tabs.currentIndex()), "SIDS")
+        self.assertFalse(window.communication.topics.findItems("TesterPresent (0x3E)", Qt.MatchFlag.MatchExactly))
+        services = ["DiagnosticSessionControl (0x10)", "ECU Hard Reset (0x11)", "ReadDataByIdentifier (0x22)",
+                    "WriteDataByIdentifier (0x2E)", "TesterPresent (0x3E)"]
+        self.assertEqual([view.topics.item(i).text() for i in range(view.topics.count())], ["All topics", *services])
         table = view.entries
-        window.component_selector.setCurrentText("Communication")
+        headings = [(i, table.item(i, 0).text()) for i in range(table.rowCount()) if table.columnSpan(i, 0) > 1]
+        self.assertEqual([heading for _, heading in headings],
+                         [services[0], "Negative responses", services[1], services[2], "Negative responses",
+                          services[3], "Negative responses", services[4], "Negative responses"])
+        self.assertEqual(table.item(headings[0][0] + 1, 0).text(), "154")
+        self.assertEqual(table.item(headings[-1][0] + 1, 0).text(), "122")
         view.refresh(preferred_id="122")
         row = table.currentRow()
         self.assertEqual(view.selected_id, "122")
-        self.assertEqual(table.item(row - 1, 0).text(), "TesterPresent negative responses (NRCs)")
-        self.assertEqual(table.columnSpan(row - 1, 0), table.columnCount())
+        self.assertEqual(table.item(row - 1, 0).text(), "Negative responses")
+        self.assertEqual(table.columnSpan(row - 1, 0), table.columnCount() - 1)
         self.assertEqual(table.item(row - 1, 0).flags(), Qt.ItemFlag.ItemIsEnabled)
 
-        view.section.setCurrentIndex(view.section.findData("TesterPresent negative responses (NRCs)"))
-        self.assertEqual([table.item(i, 0).text() for i in range(1, table.rowCount())], ["122", "123"])
+        view.topics.setCurrentItem(view.topics.findItems("TesterPresent (0x3E)", Qt.MatchFlag.MatchExactly)[0])
+        self.assertEqual(view.heading.text(), "TesterPresent (0x3E)")
+        self.assertEqual([table.item(i, 0).text() for i in range(1, table.rowCount())
+                          if table.columnSpan(i, 0) == 1], ["119", "120", "121", "124", "122", "123"])
         self.assertEqual(view.selected_id, "122")
         view.search.setText("unsupported subfunction")
-        self.assertEqual(table.rowCount(), 2)
+        self.assertEqual(table.rowCount(), 3)
+        self.assertEqual(table.item(0, 0).text(), "TesterPresent (0x3E)")
         self.assertEqual(view.selected_id, "123")
+        self.assertIn("018:", table.cellWidget(table.currentRow(), 4).toPlainText())
         view.search.setText("no such entry")
         self.assertEqual(table.rowCount(), 0)
         self.assertIsNone(view.selected_id)
         self.assertFalse(view.edit_button.isEnabled())
+        view.search.setText("0154")
+        self.assertEqual(view.selected_id, "154")
+        self.assertEqual(view.heading.text(), "DiagnosticSessionControl (0x10)")
+        self.assertIn("039:", table.cellWidget(table.currentRow(), 4).toPlainText())
 
     def test_long_case_links_wrap_inside_both_requirements_tables(self):
         window = self.window
@@ -494,6 +785,8 @@ class GuiTests(unittest.TestCase):
                      if diagnostic.item(row, 2) is not None
                      and diagnostic.item(row, 1).text() == "Requirement"
                      and diagnostic.cellWidget(row, 2) is None)
+        diagnostic.item(index, 6).setText("In Work")
+        self.qt.processEvents()
         diagnostic.item(index, 2).setText(statement)
         view = window.communication
         window.component_selector.setCurrentText("Communication")
@@ -517,7 +810,7 @@ class GuiTests(unittest.TestCase):
                 self.assertGreater(table.rowHeight(row), wide_height + 4 * table.fontMetrics().height())
                 self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
 
-        window.workspaces.setCurrentWidget(window.requirements_views)
+        window.workspaces.setCurrentWidget(window.requirements_workspace)
         window.component_selector.setCurrentText("Diagnostic")
         self.qt.processEvents()
         for row in range(diagnostic.rowCount()):
@@ -641,6 +934,140 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(table.item(self.row_index(identifier), checkbox_column).checkState(),
                              Qt.CheckState.Checked)
 
+    def test_shift_click_ranges_check_only_visible_entries(self):
+        window = self.window
+        project = copy.deepcopy(window.project)
+        for group, section in (("diagnostic_services", "DiagnosticSessionControl (0x10)"),
+                               ("communication", "CAN interface")):
+            first = 30 if group == "diagnostic_services" else 40
+            project[group] = [
+                {"id": str(first + index), "section": section, "title": f"Entry {index}", "type": "Requirement",
+                 "project_variants": "DCM120", "state": "In Work", "contents": "Example contents.",
+                 "acceptance": "Example check.", "source": "Fixture", "revision": "1"}
+                for index in range(3)
+            ]
+        window.replace_project(project, None)
+        did_table = window.table
+        did_column = did_table.columnCount() - 1
+        did_rows = [self.row_index(identifier) for identifier in ("1", "2", "3")]
+        did_table.setRowHidden(did_rows[1], True)
+        engineering = window.engineering
+
+        def verify_range(table, column, rows, expected_rows):
+            first, _, last = rows
+            self.click_checkbox(table, first, column)
+            self.click_checkbox(table, last, column, Qt.KeyboardModifier.ShiftModifier)
+            self.assertEqual(
+                [row for row in rows if table.item(row, column).checkState() == Qt.CheckState.Checked],
+                expected_rows)
+            self.click_checkbox(table, last, column)
+            self.click_checkbox(table, first, column, Qt.KeyboardModifier.ShiftModifier)
+            self.assertTrue(all(table.item(row, column).checkState() == Qt.CheckState.Unchecked for row in rows))
+
+        verify_range(did_table, did_column, did_rows, [did_rows[0], did_rows[-1]])
+        window.diagnostic_requirements.setCurrentWidget(window.diagnostic_services)
+        sid_table = window.diagnostic_services.entries
+        verify_range(sid_table, sid_table.columnCount() - 1, [1, 2, 3], [1, 2, 3])
+        window.component_selector.setCurrentText("Communication")
+        comm_table = window.communication.entries
+        verify_range(comm_table, comm_table.columnCount() - 1, [1, 2, 3], [1, 2, 3])
+        window.component_selector.setCurrentText("Diagnostic")
+        window.workspaces.setCurrentWidget(engineering.tests)
+        window.project["test_cases"][1]["state"] = "In Work"
+        engineering.refresh()
+        engineering.case_filters[2].setCurrentText("New")
+        self.assertTrue(engineering.case_table.isRowHidden(1))
+        verify_range(engineering.case_table, 0, [0, 1, 2], [0, 2])
+        self.assertFalse(window.dirty)
+
+    def test_sids_and_communication_bulk_edit_checked_visible_entries(self):
+        window = self.window
+        project = copy.deepcopy(window.project)
+        for group, section, first_id in (("diagnostic_services", "DiagnosticSessionControl (0x10)", 30),
+                                         ("communication", "CAN interface", 40)):
+            project[group] = [
+                {"id": str(first_id + offset), "section": section, "title": f"Entry {offset}", "type": "Requirement",
+                 "project_variants": "DCM120", "state": "In Work", "contents": "Example contents.",
+                 "acceptance": "Example check.", "source": "Fixture", "revision": "1"}
+                for offset in range(3)
+            ]
+        window.replace_project(project, None)
+
+        def bulk_edit(view, state=None, variants=None, invalid=False):
+            def edit(dialog):
+                state_input = dialog.findChild(QComboBox)
+                self.assertEqual(state_input.currentText(), "Leave unchanged")
+                self.assertEqual(state_input.findText("Released"), -1)
+                if state:
+                    state_input.setCurrentText(state)
+                if variants:
+                    dialog.findChild(QLineEdit).setText(variants)
+                buttons = dialog.findChild(QDialogButtonBox)
+                buttons.button(QDialogButtonBox.StandardButton.Ok).click()
+                if invalid:
+                    self.assertNotEqual(dialog.result(), QDialog.DialogCode.Accepted)
+                    buttons.button(QDialogButtonBox.StandardButton.Cancel).click()
+                return dialog.result()
+
+            with patch.object(QDialog, "exec", new=edit):
+                view.bulk_edit_button.click()
+
+        for component, view in (("Diagnostic", window.diagnostic_services), ("Communication", window.communication)):
+            with self.subTest(view=view.group):
+                window.component_selector.setCurrentText(component)
+                if view is window.diagnostic_services:
+                    window.diagnostic_requirements.setCurrentWidget(view)
+                table = view.entries
+                column = table.columnCount() - 1
+                self.assertEqual(table.horizontalHeader().visualIndex(column), 0)
+                self.assertIsNone(table.item(0, column))
+                self.assertFalse(view.bulk_edit_button.isEnabled())
+                window._set_dirty(False)
+                for index in (1, 2):
+                    item = table.item(index, column)
+                    table.scrollToItem(item)
+                    self.qt.processEvents()
+                    option = QStyleOptionViewItem()
+                    option.initFrom(table)
+                    option.rect = table.visualItemRect(item)
+                    option.features |= QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+                    indicator = table.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, table)
+                    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=indicator.center())
+                    self.assertEqual(item.checkState(), Qt.CheckState.Checked)
+                self.assertIn("2 selected", view.summary.text())
+                self.assertFalse(window.dirty)
+                self.assertTrue(view.bulk_edit_button.isEnabled())
+                before = copy.deepcopy(window.project[view.group])
+                bulk_edit(view, READY_FOR_REVIEW, "UNKNOWN", invalid=True)
+                self.assertEqual(window.project[view.group], before)
+                self.assertFalse(window.dirty)
+                bulk_edit(view, READY_FOR_REVIEW, "DCM120, SCM110")
+                first, second, third = window.project[view.group]
+                for entry in (first, second):
+                    self.assertEqual(entry["state"], READY_FOR_REVIEW)
+                    self.assertEqual(entry["project_variants"], "DCM120, SCM110")
+                    self.assertEqual(entry["formal_reviews"][-1]["decisions"], {})
+                self.assertEqual(third, before[2])
+                view.search.setText("Entry 0")
+                self.assertIn("1 selected", view.summary.text())
+                bulk_edit(view, "In Work")
+                first, second, third = window.project[view.group]
+                self.assertEqual(first["state"], "In Work")
+                self.assertEqual(second["state"], READY_FOR_REVIEW)
+                self.assertEqual(third, before[2])
+                view.search.clear()
+                self.assertIn("2 selected", view.summary.text())
+
+        with tempfile.TemporaryDirectory() as directory:
+            window.path = Path(directory) / "bulk-requirements.json"
+            self.assertTrue(window.save())
+            reloaded = load_project(window.path)
+            self.assertEqual(reloaded["diagnostic_services"], window.project["diagnostic_services"])
+            self.assertEqual(reloaded["communication"], window.project["communication"])
+            window.replace_project(reloaded, window.path)
+            self.assertFalse(window.diagnostic_services.bulk_edit_button.isEnabled())
+            self.assertFalse(window.communication.bulk_edit_button.isEnabled())
+
     def test_remove_checked_headings_preserves_active_requirement(self):
         window = self.window
         table = window.table
@@ -654,6 +1081,117 @@ class GuiTests(unittest.TestCase):
         self.assertNotIn("11", remaining)
         self.assertIn("1", remaining)
         self.assertTrue(window.dirty)
+
+    def test_delete_checked_topic_entries_and_keep_saved_history(self):
+        project = diagnostic_workspace()
+        for group, first in (("diagnostic_services", 30), ("communication", 40)):
+            project[group] = [
+                dict(id=str(first + index), section="Topic", title=f"Entry {index}",
+                     type="Requirement", project_variants="DCM120",
+                     state="Obsolete" if index == 0 else "In Work",
+                     revision="1", contents="Observe the reply.", acceptance="Compare the reply.", source="")
+                for index in range(3)
+            ]
+        window = self.window
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            window.replace_project(project, path)
+            for view, first in ((window.diagnostic_services, 30), (window.communication, 40)):
+                view.refresh(preferred_id=str(first + 2))
+                for item in view._entry_checkboxes()[:2]:
+                    item.setCheckState(Qt.CheckState.Checked)
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    view.delete_entries()
+                self.assertEqual([row["id"] for row in window.project[view.group]], [str(first + 2)])
+            self.assertTrue(window.save())
+            loaded = load_project(path)
+            for group in ("diagnostic_services", "communication"):
+                self.assertEqual(loaded["history"][-1][group], project[group])
+
+    def test_obsolete_requirement_shows_case_link_and_can_be_deleted(self):
+        project = diagnostic_workspace()
+        project["diagnostic_services"] = [
+            {"id": "152", "section": "ECU Hard Reset (0x11)", "title": "Reset response transmission",
+             "type": "Requirement", "project_variants": "DCM120", "state": "Obsolete", "revision": "1",
+             "contents": "Cancel the reset after a failed transmission.", "acceptance": "Observe the reset hook.",
+             "source": ""}
+        ]
+        obsolete_case = project["test_cases"][2]
+        obsolete_case.update(state="Obsolete", requirements=["152"])
+        baseline = copy.deepcopy(project)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            window = self.window
+            window.replace_project(project, path)
+            view = window.diagnostic_services
+            window.diagnostic_requirements.setCurrentWidget(view)
+            view.refresh(preferred_id="152")
+            cell = view.entries.cellWidget(view.entries.currentRow(), 4)
+            self.assertIn("Fixture case 3 (Obsolete)", cell.toPlainText())
+            cell.anchorClicked.emit(QUrl("speclink-test:/TC-003"))
+            self.assertEqual(window.engineering.selected_case()["id"], "TC-003")
+            window.workspaces.setCurrentWidget(window.requirements_workspace)
+
+            active_case = window.project["test_cases"][3]
+            active_case["requirements"].append("152")
+            with patch.object(QMessageBox, "warning") as warn, patch.object(QMessageBox, "question") as ask:
+                view.delete_entries()
+            self.assertIn("TC-004", warn.call_args.args[2])
+            ask.assert_not_called()
+            active_case["requirements"].remove("152")
+
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as ask:
+                view.delete_entries()
+            self.assertIn("TC-003", ask.call_args.args[2])
+            self.assertEqual(obsolete_case["requirements"], ["152"])
+            self.assertEqual(view.selected_id, "152")
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                view.delete_entries()
+            self.assertTrue(window.save())
+            saved = load_project(path)
+            self.assertEqual(saved["diagnostic_services"], [])
+            remaining_case = saved["test_cases"][2]
+            self.assertEqual(remaining_case, dict(obsolete_case, requirements=[], revision=2))
+            self.assertEqual(saved["history"][-1]["test_cases"], baseline["test_cases"])
+            self.assertEqual(saved["history"][-1]["diagnostic_services"], baseline["diagnostic_services"])
+
+    def test_delete_cases_and_requirement_preserves_links_and_reserved_ids(self):
+        project = diagnostic_workspace()
+        project["test_cases"][3]["state"] = "Approved"
+        row = next(row for row in project["dids"][0]["requirements"] if row["id"] == "8")
+        row["state"] = "Obsolete"
+        baseline = copy.deepcopy(project)
+        window = self.window
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            window.replace_project(project, path)
+            engineering = window.engineering
+            engineering.case_table.selectRow(0)
+            engineering.case_table.item(2, 0).setCheckState(Qt.CheckState.Checked)
+            engineering.case_table.item(3, 0).setCheckState(Qt.CheckState.Checked)
+            with patch.object(QMessageBox, "warning") as warn, patch.object(QMessageBox, "question") as ask:
+                engineering.delete_cases()
+                warn.assert_called_once()
+                ask.assert_not_called()
+            self.assertEqual(len(window.project["test_cases"]), 4)
+            engineering.case_table.item(3, 0).setCheckState(Qt.CheckState.Unchecked)
+            engineering.case_table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                engineering.delete_cases()
+            self.assertEqual(len(window.project["test_cases"]), 4)
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                engineering.delete_cases()
+                window.table.setCurrentCell(self.row_index("8"), 0)
+                window.remove_row()
+            self.assertEqual([case["id"] for case in window.project["test_cases"]], ["TC-001", "TC-004"])
+            self.assertNotIn("8", {row["id"] for row in window.active_did["requirements"]})
+            self.assertTrue(window.save())
+            loaded = load_project(path)
+            self.assertEqual(loaded["history"][-1]["test_cases"], baseline["test_cases"])
+            self.assertEqual(loaded["history"][-1]["dids"], baseline["dids"])
+            with patch("app.engineering_gui._edit") as edit:
+                engineering.add_case()
+            self.assertEqual(edit.call_args.args[2][0][2], "005")
 
     def test_reorder_checked_rows_preserves_ids_and_saves_order(self):
         window = self.window
@@ -730,6 +1268,81 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(self.window.table.isColumnHidden(3))
         self.window.table.setColumnWidth(2, 500)
         self.assertEqual(self.window.table.columnWidth(2), 500)
+
+    def test_requirement_navigator_and_columns_survive_reopening(self):
+        project = diagnostic_workspace()
+        project["diagnostic_services"] = [
+            {"id": "30", "section": "DiagnosticSessionControl (0x10)", "title": "Session example",
+             "type": "Requirement", "project_variants": "DCM120", "state": "In Work",
+             "revision": "1", "contents": "Observe the reply.", "acceptance": "Compare the reply.", "source": ""}
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            settings_path = str(Path(directory) / "layout.ini")
+            window = RequirementsWindow(path, settings=QSettings(settings_path, QSettings.Format.IniFormat))
+            window.showMaximized()
+            self.qt.processEvents()
+            tabs = window.diagnostic_tabs
+            tabs_bottom_left = tabs.mapToGlobal(tabs.rect().bottomLeft())
+            search_top_left = window.search.mapToGlobal(window.search.rect().topLeft())
+            self.assertLessEqual(tabs_bottom_left.x(), search_top_left.x())
+            self.assertLess(tabs_bottom_left.y(), search_top_left.y())
+            splitter = window.requirements_splitter
+            original_width = splitter.sizes()[0]
+            handle = splitter.handle(1)
+            center = handle.rect().center()
+            QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=center)
+            QTest.mouseMove(handle, center + QPoint(100, 0))
+            QTest.mouseRelease(handle, Qt.MouseButton.LeftButton)
+            did_width = splitter.sizes()[0]
+            self.assertGreater(did_width, original_width)
+            window.table.setColumnWidth(2, 640)
+            window.set_column_visible(4, False)
+            QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(1).center())
+            self.qt.processEvents()
+            self.assertTrue(window.diagnostic_services.topics.isVisible())
+            self.assertEqual(splitter.sizes()[0], did_width)
+            window.diagnostic_services.entries.setColumnWidth(2, 285)
+            window.diagnostic_services.entries.setColumnWidth(3, 310)
+            QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=center)
+            QTest.mouseMove(handle, center - QPoint(75, 0))
+            QTest.mouseRelease(handle, Qt.MouseButton.LeftButton)
+            final_width = splitter.sizes()[0]
+            self.assertLess(final_width, did_width)
+            window.component_selector.setCurrentText("Communication")
+            self.qt.processEvents()
+            self.assertFalse(tabs.isVisible())
+            self.assertTrue(window.communication.topics.isVisible())
+            self.assertEqual(splitter.sizes()[0], final_width)
+            window.catalog_toggle.setChecked(False)
+            self.assertTrue(window.close())
+            window.deleteLater()
+
+            reopened = RequirementsWindow(path, settings=QSettings(settings_path, QSettings.Format.IniFormat))
+            try:
+                reopened.showMaximized()
+                self.qt.processEvents()
+                self.assertTrue(reopened.catalog.isVisible())
+                self.assertEqual(reopened.requirements_splitter.sizes()[0], final_width)
+                self.assertEqual(reopened.table.columnWidth(2), 640)
+                self.assertTrue(reopened.table.isColumnHidden(4))
+                reopened.diagnostic_requirements.setCurrentWidget(reopened.diagnostic_services)
+                self.qt.processEvents()
+                self.assertTrue(reopened.diagnostic_services.topics.isVisible())
+                self.assertEqual(reopened.requirements_splitter.sizes()[0], final_width)
+                self.assertEqual(reopened.diagnostic_services.entries.columnWidth(2), 285)
+                self.assertEqual(reopened.diagnostic_services.entries.columnWidth(3), 310)
+                reopened.component_selector.setCurrentText("Communication")
+                self.qt.processEvents()
+                self.assertTrue(reopened.communication.topics.isVisible())
+                self.assertEqual(reopened.requirements_splitter.sizes()[0], final_width)
+                reopened.project_selector.setCurrentText("SCM110")
+                self.qt.processEvents()
+                self.assertEqual(reopened.requirements_splitter.sizes()[0], final_width)
+            finally:
+                reopened.close()
+                reopened.deleteLater()
 
     def test_edit_contents_updates_embedded_table_and_clickable_test(self):
         index = self.row_index("2")
@@ -873,6 +1486,13 @@ class GuiTests(unittest.TestCase):
         for editor in engineering.case_review_editors.values():
             editor.setCurrentText("Reviewed")
             editor.activated.emit(editor.currentIndex())
+        engineering.case_save_button.click()
+        self.assertEqual(engineering.selected_case()["state"], "Ready for review")
+        with patch("app.engineering_gui.notify_simlink") as notify, patch.object(self.window, "show_error"):
+            engineering.open_in_simlink()
+        notify.assert_not_called()
+        state.setCurrentText("Approved")
+        state.activated.emit(state.currentIndex())
         engineering.case_save_button.click()
         case = engineering.selected_case()
         project_directory = tempfile.TemporaryDirectory()
@@ -1052,7 +1672,7 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(sections.tabText(sections.currentIndex()), "Execution history")
         engineering.case_cancel_button.click()
 
-        engineering.open_cases(["TC-017"])
+        engineering.open_cases(["TC-054"])
         self.assertEqual(sections.currentIndex(), 0)
         self.assertIn("Automated steps", tab_names())
         self.assertTrue(engineering.case_description.isVisible())
@@ -1435,6 +2055,39 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(engineering.selected_case()["id"], "TC-002")
         self.assertEqual(build.text(), "")
         self.assertEqual(len(visible()), 4)
+
+    def test_case_detail_remains_open_when_saved_state_exits_filter(self):
+        engineering = self.window.engineering
+        cases = self.window.project["test_cases"]
+        cases[0]["state"] = cases[1]["state"] = "In Work"
+        engineering.refresh()
+        self.window.workspaces.setCurrentWidget(engineering.tests)
+        state_filter = engineering.case_filters[2]
+        state_filter.setCurrentText("In Work")
+        engineering.open_cases(["TC-001"])
+        state = engineering.case_attribute_editors["state"]
+        index = state.findText(READY_FOR_REVIEW)
+        state.setCurrentIndex(index)
+        state.activated.emit(index)
+        engineering.case_save_button.click()
+        self.assertIs(engineering.test_pages.currentWidget(), engineering.case_page)
+        self.assertEqual(engineering.case_id.text(), "001")
+        self.assertEqual(engineering.selected_case()["state"], READY_FOR_REVIEW)
+        self.assertEqual(state_filter.currentText(), "In Work")
+        self.assertTrue(engineering.case_table.isRowHidden(0))
+
+        priority = engineering.case_attribute_editors["priority"]
+        index = priority.findText("High")
+        priority.setCurrentIndex(index)
+        priority.activated.emit(index)
+        engineering.case_save_button.click()
+        self.assertEqual(engineering.selected_case()["priority"], "High")
+        self.assertEqual(self.window.project["test_cases"][1]["id"], "TC-002")
+        self.assertNotEqual(self.window.project["test_cases"][1].get("priority"), "High")
+        engineering.show_case_list()
+        self.assertIs(engineering.test_pages.currentWidget(), engineering.case_table)
+        self.assertEqual(engineering.selected_case()["id"], "TC-002")
+        self.assertEqual(state_filter.currentText(), "In Work")
 
     def test_test_header_controls_render_with_theme_padding_and_check_visible_cases(self):
         engineering = self.window.engineering
@@ -1834,6 +2487,10 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(state.currentText(), "Ready for review")
             choose(reviews["owner"], "Reviewed")
             engineering.case_save_button.click()
+            self.assertEqual(state.currentText(), "Ready for review")
+            self.assertTrue(window.save())
+            self.assertEqual(load_project(path)["test_cases"][0]["state"], "Ready for review")
+            change_state("Approved")
             self.assertEqual(state.currentText(), "Approved")
             self.assertEqual(engineering.selected_case()["revision"], revised)
             self.assertFalse(any(editor.isEnabled() for editor in reviews.values()))

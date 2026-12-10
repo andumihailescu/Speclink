@@ -1,5 +1,6 @@
 """JSON document validation and exports; no CAN or firmware dependencies."""
 
+import base64
 import copy
 import csv
 import io
@@ -9,8 +10,12 @@ from pathlib import Path
 import re
 import tempfile
 from datetime import datetime, timezone
+from itertools import chain
 
-from .engineering import PROJECTS, format_rows, linked_test_ids, service_codes, validate_engineering_data
+from .engineering import (
+    PROJECTS, READY_FOR_REVIEW, TOPIC_ENTRY_GROUPS, current_review_complete, format_rows, linked_test_ids, service_codes,
+    validate_engineering_data, validate_formal_reviews,
+)
 
 
 SCHEMA_VERSION = 3
@@ -24,11 +29,20 @@ FORMAT_COLUMNS = (
     ("value", "Value / encoding"), ("notes", "Notes"),
 )
 WORKING_PROJECT_PATH = Path(__file__).resolve().parents[1] / "project_management" / "project_management.json"
+REQUIREMENT_IMAGE_MAX_EDGE = 1600
+REQUIREMENT_IMAGE_MAX_BYTES = 12 * 1024 * 1024
 STATES = ("Released", "In Work", "Obsolete")
+REQUIREMENT_STATE_CHOICES = {
+    "In Work": ("In Work", READY_FOR_REVIEW, "Obsolete"),
+    READY_FOR_REVIEW: (READY_FOR_REVIEW, "In Work"),
+    "Released": ("Released", "In Work"),
+    "Obsolete": ("Obsolete", "In Work"),
+}
 LEGACY_STATES = {"Draft": "In Work", "In review": "In Work", "Approved": "Released", "Retired": "Obsolete"}
 TYPES = ("Requirement", "Information", "Heading")
 COMMUNICATION_FIELDS = ("id", "section", "title", "type", "project_variants", "state",
                         "contents", "acceptance", "source", "revision")
+DID_REQUIREMENT_CONTEXT = ("ecu", "did", "service", "project_variants", "data_length")
 
 
 def communication_projects(row):
@@ -51,18 +65,87 @@ def blank_requirement(number, contents="TBD"):
     }
 
 
-def next_requirement_id(project):
+def requirement_state_choices(row):
+    if row["type"] == "Requirement":
+        state = row["state"]
+        choices = REQUIREMENT_STATE_CHOICES[state]
+        if state == READY_FOR_REVIEW and current_review_complete(int(row["revision"]), row.get("formal_reviews", [])):
+            return (*choices, "Released")
+        return choices
+    return STATES
+
+
+def change_requirement_state(row, state):
+    if state not in requirement_state_choices(row):
+        raise ValueError(f"Entry {row['id']} cannot move from {row['state']} to {state}.")
+    updated = dict(row, state=state)
+    if state == READY_FOR_REVIEW and row["state"] != state:
+        revision = int(row["revision"]) + 1
+        review = {"revision": revision, "decisions": {}, "comments": []}
+        updated.update(revision=str(revision), formal_reviews=[*row.get("formal_reviews", []), review])
+    return updated
+
+
+def apply_requirement_review(row, reviews):
+    updated = dict(row, formal_reviews=reviews)
+    _validate_requirement_review(updated)
+    return updated
+
+
+def _validate_requirement_review(row):
+    if row["type"] != "Requirement":
+        if "formal_reviews" in row or row["state"] == READY_FOR_REVIEW:
+            raise ValueError(f"Entry {row['id']}: formal review applies to requirements.")
+        return
+    if "formal_reviews" in row and not row["formal_reviews"]:
+        raise ValueError(f"Entry {row['id']}: formal review history cannot be empty.")
+    validate_formal_reviews(row["id"], int(row["revision"]), row["state"],
+                            row.get("formal_reviews", []), "Released")
+
+
+def requirement_image_data(attachment):
+    encoded = attachment["png"]
+    if not isinstance(encoded, str) or len(encoded) > (REQUIREMENT_IMAGE_MAX_BYTES + 2) // 3 * 4:
+        raise ValueError("The attachment exceeds the supported image size.")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError as error:
+        raise ValueError("The attachment has invalid image data.") from error
+    if len(data) < 33 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
+        raise ValueError("The attachment must contain a PNG image.")
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    if (len(data) > REQUIREMENT_IMAGE_MAX_BYTES or not 1 <= width <= REQUIREMENT_IMAGE_MAX_EDGE
+            or not 1 <= height <= REQUIREMENT_IMAGE_MAX_EDGE):
+        raise ValueError("The attachment exceeds the supported image size.")
+    return data, width, height
+
+
+def _validate_requirement_images(row):
+    images = row.get("images", [])
+    if not isinstance(images, list) or (images and row["type"] == "Heading"):
+        raise ValueError(f"Entry {row['id']} has invalid image attachments.")
+    for attachment in images:
+        if (not isinstance(attachment, dict) or set(attachment) != {"name", "png"}
+                or not isinstance(attachment["name"], str) or not attachment["name"].strip()):
+            raise ValueError(f"Entry {row['id']} has an invalid image attachment.")
+        requirement_image_data(attachment)
+
+
+def next_requirement_id(project, reserved_ids=()):
     identifiers = (row["id"] for snapshot in [*project["history"], project]
-                   for rows in [snapshot.get("communication", []),
+                   for rows in [*(snapshot.get(group, []) for group in TOPIC_ENTRY_GROUPS),
                                 *(did["requirements"] for did in snapshot["dids"])]
                    for row in rows)
-    return 1 + max((int(identifier) for identifier in identifiers if re.fullmatch(r"[1-9][0-9]*", identifier)),
+    return 1 + max((int(identifier) for identifier in chain(identifiers, reserved_ids)
+                    if re.fullmatch(r"[1-9][0-9]*", identifier)),
                    default=0)
 
 
 def validate_project(project):
     required = {"schema_version", "title", "dids", "history"}
-    if not isinstance(project, dict) or set(project) - {"legacy_v1", "catalog", "test_cases", "communication"} != required:
+    optional = {"legacy_v1", "catalog", "test_cases", *TOPIC_ENTRY_GROUPS}
+    if not isinstance(project, dict) or set(project) - optional != required:
         raise ValueError("Expected a SpecLink project with schema_version, title, dids and history.")
     if type(project["schema_version"]) is not int or project["schema_version"] != SCHEMA_VERSION:
         raise ValueError("Unsupported project schema version.")
@@ -95,7 +178,7 @@ def validate_project(project):
             raise ValueError("Requirements must be a list.")
         for row in did["requirements"]:
             fields = {field for field, _ in COLUMNS} | {"revision"}
-            if not isinstance(row, dict) or set(row) - {"catalog_layout"} != fields | {"format"}:
+            if not isinstance(row, dict) or set(row) - {"catalog_layout", "formal_reviews", "images"} != fields | {"format"}:
                 raise ValueError("A requirement has missing or unsupported fields.")
             if any(not isinstance(row[field], str) for field in fields):
                 raise ValueError("Requirement fields must be text.")
@@ -103,13 +186,15 @@ def validate_project(project):
             if not re.fullmatch(r"[1-9][0-9]*", identifier) or identifier in ids:
                 raise ValueError("IDs must be positive whole numbers and unique across the project.")
             ids.add(identifier)
-            if row["state"] not in STATES or row["type"] not in TYPES:
+            if row["state"] not in REQUIREMENT_STATE_CHOICES or row["type"] not in TYPES:
                 raise ValueError(f"Entry {identifier} has an invalid state or type.")
             has_wire_table = row["type"] == "Requirement" and (row["format"] or row.get("catalog_layout"))
             if not row["contents"].strip() and not has_wire_table:
                 raise ValueError(f"Entry {identifier} needs contents.")
             if not re.fullmatch(r"[1-9][0-9]*", row["revision"]):
                 raise ValueError(f"Entry {identifier} needs a positive whole-number revision.")
+            _validate_requirement_review(row)
+            _validate_requirement_images(row)
             if row["type"] == "Heading" and (
                     len(row["contents"].splitlines()) != 1 or row["format"] or row.get("catalog_layout")):
                 raise ValueError(f"Entry {identifier}: a heading needs a one-line title without a format.")
@@ -124,18 +209,31 @@ def validate_project(project):
                 if (not isinstance(field_row, dict) or set(field_row) != {key for key, _ in FORMAT_COLUMNS}
                         or any(not isinstance(value, str) for value in field_row.values())):
                     raise ValueError(f"Entry {identifier} has an invalid format row.")
-    communication = project.get("communication", [])
-    if not isinstance(communication, list):
-        raise ValueError("Communication entries must be a list.")
-    for row in communication:
-        if (not isinstance(row, dict) or set(row) != set(COMMUNICATION_FIELDS)
-                or any(not isinstance(value, str) for value in row.values())):
-            raise ValueError("Invalid Communication entry fields.")
+    for group, label in TOPIC_ENTRY_GROUPS.items():
+        _validate_topic_entries(project.get(group, []), label, ids)
+    validate_engineering_data(project)
+    for event in project["history"]:
+        if not isinstance(event, dict) or set(event) - {"catalog", "test_cases", *TOPIC_ENTRY_GROUPS} != {"saved_at_utc", "title", "dids"}:
+            raise ValueError("Invalid saved revision history.")
+        if not isinstance(event["saved_at_utc"], str):
+            raise ValueError("History timestamp must be text.")
+        snapshot = {key: value for key, value in event.items() if key != "saved_at_utc"}
+        validate_project(dict(snapshot, schema_version=SCHEMA_VERSION, history=[]))
+    return project
+
+
+def _validate_topic_entries(entries, label, ids):
+    if not isinstance(entries, list):
+        raise ValueError(f"{label} entries must be a list.")
+    for row in entries:
+        if (not isinstance(row, dict) or set(row) - {"formal_reviews", "images"} != set(COMMUNICATION_FIELDS)
+                or any(not isinstance(row[field], str) for field in COMMUNICATION_FIELDS)):
+            raise ValueError(f"Invalid {label} entry fields.")
         identifier = row["id"]
         if not re.fullmatch(r"[1-9][0-9]*", identifier) or identifier in ids:
             raise ValueError("IDs must be positive whole numbers and unique across the project.")
         ids.add(identifier)
-        if row["type"] not in TYPES[:2] or row["state"] not in STATES:
+        if row["type"] not in TYPES[:2] or row["state"] not in REQUIREMENT_STATE_CHOICES:
             raise ValueError(f"Entry {identifier} has an invalid state or type.")
         variants = communication_projects(row)
         if not variants or len(variants) != len(set(variants)) or not set(variants) <= set(PROJECTS):
@@ -147,15 +245,8 @@ def validate_project(project):
             raise ValueError(f"Entry {identifier} needs {', '.join(required_text)}.")
         if not re.fullmatch(r"[1-9][0-9]*", row["revision"]):
             raise ValueError(f"Entry {identifier} needs a positive whole-number revision.")
-    validate_engineering_data(project)
-    for event in project["history"]:
-        if not isinstance(event, dict) or set(event) - {"catalog", "test_cases", "communication"} != {"saved_at_utc", "title", "dids"}:
-            raise ValueError("Invalid saved revision history.")
-        if not isinstance(event["saved_at_utc"], str):
-            raise ValueError("History timestamp must be text.")
-        snapshot = {key: value for key, value in event.items() if key != "saved_at_utc"}
-        validate_project(dict(snapshot, schema_version=SCHEMA_VERSION, history=[]))
-    return project
+        _validate_requirement_review(row)
+        _validate_requirement_images(row)
 
 
 def migrate_v1(project):
@@ -269,12 +360,115 @@ def atomic_write(path, text):
             temporary.unlink()
 
 
-def save_project(path, project, baseline=None):
+def _indexed_requirements(snapshot):
+    records = {
+        row["id"]: (row, tuple(did[key] for key in DID_REQUIREMENT_CONTEXT), format_rows(snapshot, row))
+        for did in snapshot["dids"] for row in did["requirements"]
+    }
+    records.update({row["id"]: (row, (group,), []) for group in TOPIC_ENTRY_GROUPS for row in snapshot.get(group, [])})
+    return records
+
+
+def _requirement_specification(record):
+    row, context, fields = record
+    specification = {key: value for key, value in row.items()
+                     if key not in {"state", "revision", "formal_reviews"}}
+    return specification, context, fields
+
+
+def _check_requirement_release(current, previous):
+    row = current[0]
+    original = previous[0] if previous else None
+    if original is not None:
+        old_reviews = original.get("formal_reviews", [])
+        new_reviews = row.get("formal_reviews", [])
+        if len(new_reviews) < len(old_reviews):
+            raise ValueError(f"Entry {row['id']}: preserve previous formal review rounds.")
+        for index, old_review in enumerate(old_reviews):
+            new_review = new_reviews[index]
+            was_open = index == len(old_reviews) - 1 and original["state"] == READY_FOR_REVIEW
+            if (new_review["revision"] != old_review["revision"]
+                    or (not was_open and new_review["decisions"] != old_review["decisions"])):
+                raise ValueError(f"Entry {row['id']}: preserve previous formal review decisions.")
+    if row["type"] != "Requirement" or row["state"] not in ("Released", READY_FOR_REVIEW):
+        return
+    if (original and original["type"] == "Requirement" and
+            original["state"] == row["state"] == "Released"):
+        if (row["revision"] == original["revision"]
+                and _requirement_specification(current) == _requirement_specification(previous)):
+            return
+    if not row.get("formal_reviews"):
+        raise ValueError(f"Entry {row['id']}: release requires all three formal reviews.")
+    if original and (int(row["revision"]) < int(original["revision"]) or
+                     (original["state"] != READY_FOR_REVIEW and row["revision"] == original["revision"])):
+        raise ValueError(f"Entry {row['id']}: return the requirement to In Work and submit a new review, "
+                         "including changes to its DID context or referenced format.")
+
+
+def _retains_requirement_id(row):
+    return row["state"] in ("Released", "Obsolete") or row.get("formal_reviews")
+
+
+def protected_requirement_ids(project):
+    return {row["id"] for snapshot in [*project["history"], project]
+            for rows in [*(snapshot.get(group, []) for group in TOPIC_ENTRY_GROUPS),
+                         *(did["requirements"] for did in snapshot["dids"])]
+            for row in rows if _retains_requirement_id(row)}
+
+
+def released_requirement_ids(project):
+    return {identifier for identifier, (row, _, _) in _indexed_requirements(project).items()
+            if row["state"] == "Released"}
+
+
+def validate_released_catalog_formats(project, candidate):
+    for did in project["dids"]:
+        for row in did["requirements"]:
+            if (row["type"] == "Requirement" and row["state"] == "Released" and row.get("catalog_layout")
+                    and format_rows(project, row) != format_rows(candidate, row)):
+                raise ValueError(f"Entry {row['id']}: return the released requirement to In Work before "
+                                 "changing its referenced format.")
+
+
+def _version_requirements(saved, baseline, confirmed_deletions):
+    current = _indexed_requirements(saved)
+    previous_records = {}
+    # Acceptance and review history keep an ID reserved after its state changes.
+    for snapshot in baseline["history"]:
+        previous_records.update(_indexed_requirements(snapshot))
+    baseline_records = _indexed_requirements(baseline)
+    previous_records.update(baseline_records)
+    protected_ids = protected_requirement_ids(baseline)
+    # A previously archived row can remain absent from the current catalog.
+    for identifier in baseline_records.keys() - current.keys():
+        if baseline_records[identifier][0]["state"] == "Released":
+            raise ValueError(f"Preserve accepted ID {identifier}. Save the entry in In Work before deleting it.")
+        if identifier in protected_ids and identifier not in confirmed_deletions:
+            raise ValueError(f"Preserve accepted ID {identifier}; set its state to Obsolete instead of deleting or renaming it.")
+    for identifier, record in current.items():
+        previous = previous_records.get(identifier)
+        _check_requirement_release(record, previous)
+        if identifier not in protected_ids:
+            continue
+        row = record[0]
+        original = previous[0]
+        # Formal decisions reference the revision assigned when review opened.
+        has_review_revision = row["type"] == "Requirement" and row["state"] in ("Released", READY_FOR_REVIEW)
+        if (not has_review_revision and (row["state"] != original["state"]
+                                        or _requirement_specification(record) != _requirement_specification(previous))
+                and int(row["revision"]) <= int(original["revision"])):
+            row["revision"] = str(int(original["revision"]) + 1)
+
+
+def save_project(path, project, baseline=None, *, confirmed_requirement_deletions=()):
     validate_project(project)
     saved = copy.deepcopy(project)
     if baseline is not None:
         previously_approved = {case["id"] for case in baseline.get("test_cases", [])
                                if case.get("state") == "Approved"}
+        missing_approved = previously_approved - {case["id"] for case in saved.get("test_cases", [])}
+        if missing_approved:
+            raise ValueError(f"{', '.join(sorted(missing_approved))}: save the test case in In Work before deleting it.")
         for case in saved.get("test_cases", []):
             if (case.get("state") == "Approved" and case["id"] not in previously_approved
                     and not case.get("formal_reviews")):
@@ -284,33 +478,8 @@ def save_project(path, project, baseline=None):
                 catalog != previous_catalog and catalog["revision"] <= previous_catalog["revision"]):
             raise ValueError("Catalog changes require a higher catalog revision.")
 
-        def indexed_requirements(snapshot):
-            records = {
-                row["id"]: (row, (did["ecu"].casefold(), did["did"], did["service"], did["project_variants"]),
-                            format_rows(snapshot, row))
-                for did in snapshot["dids"] for row in did["requirements"]
-            }
-            records.update({row["id"]: (row, ("communication",), [])
-                            for row in snapshot.get("communication", [])})
-            return records
-
-        current = indexed_requirements(saved)
-        previous_records, accepted_ids = {}, set()
-        # Acceptance survives later state changes. Compare changes
-        # against the latest saved record, while preserving every accepted ID.
-        for snapshot in [*baseline["history"], baseline]:
-            records = indexed_requirements(snapshot)
-            previous_records.update(records)
-            accepted_ids.update(identifier for identifier, (row, _, _) in records.items()
-                                if row["state"] in ("Released", "Obsolete"))
-        for identifier in accepted_ids:
-            if identifier not in current:
-                raise ValueError(f"Preserve accepted ID {identifier}; set its state to Obsolete instead of deleting or renaming it.")
-            row = current[identifier][0]
-            previous = previous_records[identifier][0]
-            if current[identifier] != previous_records[identifier] and int(row["revision"]) <= int(previous["revision"]):
-                row["revision"] = str(int(previous["revision"]) + 1)
-        keys = ("title", "dids", "catalog", "test_cases", "communication")
+        _version_requirements(saved, baseline, confirmed_requirement_deletions)
+        keys = ("title", "dids", "catalog", "test_cases", *TOPIC_ENTRY_GROUPS)
         if any(baseline.get(key) != project.get(key) for key in keys):
             snapshot = {key: copy.deepcopy(baseline[key]) for key in keys if key in baseline}
             saved["history"].append(dict(snapshot, saved_at_utc=datetime.now(timezone.utc).isoformat()))
@@ -379,16 +548,20 @@ def markdown_export(project):
                 lines.extend("| " + " | ".join(cell(value) for value in field_row) + " |"
                              for field_row in rows)
                 lines.append("")
-    if project.get("communication"):
-        lines.extend(["## Communication", ""])
-    for row in project.get("communication", []):
-        lines.extend([f"### {row['id']} · {cell(row['title'])}", "", cell(row["contents"]), ""])
-        for key, label in (("section", "Topic"), ("type", "Type"), ("project_variants", "Projects"),
-                           ("state", "State"), ("revision", "Revision"), ("acceptance", "Acceptance criteria"),
-                           ("source", "Sources")):
-            if row[key]:
-                lines.append(f"- **{label}** {cell(row[key])}")
-        lines.append("")
+    for group, heading in TOPIC_ENTRY_GROUPS.items():
+        if project.get(group):
+            lines.extend([f"## {heading}", ""])
+        for row in project.get(group, []):
+            lines.extend([f"### {row['id']} · {cell(row['title'])}", "", cell(row["contents"]), ""])
+            for key, label in (("section", "Topic"), ("type", "Type"), ("project_variants", "Projects"),
+                               ("state", "State"), ("revision", "Revision"), ("acceptance", "Acceptance criteria"),
+                               ("source", "Sources")):
+                if row[key]:
+                    lines.append(f"- **{label}** {cell(row[key])}")
+            cases = linked_test_ids(project, row["id"])
+            if cases:
+                lines.append(f"- **Test cases**: {cell(', '.join(cases))}")
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -415,12 +588,14 @@ def csv_export(project):
             cells = [did["ecu"], did["did"], did["service"], *[values[key] for key, _ in COLUMNS]]
             writer.writerow(["'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
                              for value in cells])
-    for row in project.get("communication", []):
-        contents = f"{row['section']} — {row['title']}\n{row['contents']}"
-        if row["source"]:
-            contents += "\nSources\n" + row["source"]
-        cells = [row["project_variants"], "", "", row["id"], row["type"], contents,
-                 row["acceptance"], "", row["project_variants"], row["state"]]
-        writer.writerow(["'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
-                         for value in cells])
+    for group in TOPIC_ENTRY_GROUPS:
+        for row in project.get(group, []):
+            contents = f"{row['section']} — {row['title']}\n{row['contents']}"
+            if row["source"]:
+                contents += "\nSources\n" + row["source"]
+            tests = ", ".join(linked_test_ids(project, row["id"]))
+            cells = [row["project_variants"], "", "", row["id"], row["type"], contents,
+                     row["acceptance"], tests, row["project_variants"], row["state"]]
+            writer.writerow(["'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+                             for value in cells])
     return output.getvalue()

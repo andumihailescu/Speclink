@@ -76,10 +76,10 @@ def action_icon(name, *, family="tabler", color=ACCENT):
     return icon
 
 
-def action_button(label, name, description):
+def action_button(label, name, description, *, family="tabler"):
     button = QPushButton(label)
     button.setProperty("actionButton", True)
-    button.setIcon(action_icon(name))
+    button.setIcon(action_icon(name, family=family))
     button.setIconSize(QSize(BUTTON_SIZE, BUTTON_SIZE))
     button.setToolTip(description)
     return button
