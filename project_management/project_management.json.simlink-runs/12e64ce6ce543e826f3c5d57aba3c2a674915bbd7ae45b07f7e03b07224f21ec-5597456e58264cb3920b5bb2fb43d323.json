@@ -1,0 +1,164 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-037",
+      "revision": 18,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_NonNeutralDrive_NRC22",
+      "requirements": [
+        "136"
+      ],
+      "preconditions": "Use DCM120 on an authorized isolated bench. Complete the operator isolation checkpoint before the first mode command and maintain propulsion isolation throughout. The existing command response reports status, not independent mode readback.",
+      "steps": "1. Operator checkpoint: confirm the authorized isolated bench and maintain propulsion isolation throughout.\n2. Command Forward drive mode using the existing DCM120 command transport.\n3. Enter Extended Session by sending the physically addressed request $10 $03.\n4. After the Forward command response, write the example VIN to DID F190.\n5. Command Reverse drive mode using the existing DCM120 command transport.\n6. Enter Extended Session again by sending the physically addressed request $10 $03.\n7. After the Reverse command response, write the example VIN to DID F190.",
+      "expected": "1. The operator confirms propulsion remains isolated; stop if this condition cannot be maintained.\n2. Simlink receives a correlated command response reporting acceptance. This is not independent logical-mode readback.\n3. Expect positive response $50 $03 $00 $32 $01 $F4.\n4. Expect NRC $7F $2E $22. This verifies the non-neutral diagnostic guard, not the exact applied mode.\n5. Simlink receives a correlated command response reporting acceptance. This is not independent logical-mode readback.\n6. Expect positive response $50 $03 $00 $32 $01 $F4.\n7. Expect NRC $7F $2E $22. This verifies the non-neutral diagnostic guard, not the exact applied mode.",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "operator",
+          "title": "Confirm an authorized bench and keep propulsion physically isolated throughout the test.",
+          "propulsion_isolation": true
+        },
+        {
+          "action": "set_drive_mode",
+          "title": "Command Forward drive mode",
+          "mode": "Forward"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Check F190 rejection after Forward command",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+          "expected": "7F 2E 22"
+        },
+        {
+          "action": "set_drive_mode",
+          "title": "Command Reverse drive mode",
+          "mode": "Reverse"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session again",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Check F190 rejection after Reverse command",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+          "expected": "7F 2E 22"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-037\"\nCASE_REVISION = 18\nPROJECT_VARIANTS = [\"DCM120\"]\n\n\ndef run(test):\n    yield test.propulsion_isolation_checkpoint()\n    yield test.set_drive_mode(mode=\"Forward\", title=\"Command Forward drive mode\")\n    yield test.send_uds_request(title=\"Enter Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Check F190 rejection after Forward command\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x38), expected_response=('7F', '2E', '22'))\n    yield test.set_drive_mode(mode=\"Reverse\", title=\"Command Reverse drive mode\")\n    yield test.send_uds_request(title=\"Enter Extended Session again\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Check F190 rejection after Reverse command\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x38), expected_response=('7F', '2E', '22'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T18:10:27.864777+00:00",
+  "finished_at": "2026-12-12T18:10:32.951882+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Confirm an authorized bench and keep propulsion physically isolated throughout the test.",
+      "action": "operator",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:27.864777+00:00",
+      "finished_at": "2026-12-12T18:10:32.644821+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Operator confirmed completion."
+    },
+    {
+      "number": 2,
+      "title": "Command Forward drive mode",
+      "action": "set_drive_mode",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:32.644821+00:00",
+      "finished_at": "2026-12-12T18:10:32.707321+00:00",
+      "request": "03 00",
+      "expected": "DCM120 command accepted",
+      "actual": "Command status 00 (accepted)",
+      "detail": "DCM120 command 03: accepted; final ACK submitted. This confirms command acceptance, not independent mode readback."
+    },
+    {
+      "number": 3,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:32.707321+00:00",
+      "finished_at": "2026-12-12T18:10:32.756806+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Check F190 rejection after Forward command",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:32.756806+00:00",
+      "finished_at": "2026-12-12T18:10:32.806404+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "expected": "7F 2E 22",
+      "actual": "7F 2E 22",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Command Reverse drive mode",
+      "action": "set_drive_mode",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:32.806404+00:00",
+      "finished_at": "2026-12-12T18:10:32.853280+00:00",
+      "request": "03 02",
+      "expected": "DCM120 command accepted",
+      "actual": "Command status 00 (accepted)",
+      "detail": "DCM120 command 03: accepted; final ACK submitted. This confirms command acceptance, not independent mode readback."
+    },
+    {
+      "number": 6,
+      "title": "Enter Extended Session again",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:32.853280+00:00",
+      "finished_at": "2026-12-12T18:10:32.902579+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Check F190 rejection after Reverse command",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:10:32.902579+00:00",
+      "finished_at": "2026-12-12T18:10:32.951882+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "expected": "7F 2E 22",
+      "actual": "7F 2E 22",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

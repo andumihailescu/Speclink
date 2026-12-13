@@ -1,0 +1,180 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-016",
+      "revision": 16,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_PersistentVIN_PositiveResponse",
+      "requirements": [
+        "115"
+      ],
+      "preconditions": "Use a dedicated DCM120 ECU on the authorized isolated bench with propulsion physically disconnected, a physical-addressing ISO-TP tester, and the bench set to settled Neutral with the ESC relay idle. The candidate ECU must be available for diagnostic VIN writes and an authorized hardware reset.",
+      "steps": "1. Verify the DCM120 VIN write preconditions and storage reload in the host fixtures\n2. Send a physically addressed UDS request:\n\n$10 $03\n3. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n4. Send a physically addressed UDS request:\n\n$22 $F1 $90\n5. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $48 $47 $43 $4D $38 $32 $36 $33 $33 $41 $30 $30 $34 $33 $35 $32\n6. Send a physically addressed UDS request:\n\n$22 $F1 $90\n7. Reset DCM120 using the approved isolated bench procedure and confirm reboot. Do not select a diagnostic session before continuing.\n8. Send a physically addressed UDS request:\n\n$22 $F1 $90",
+      "expected": "1. The host runner verifies the actual Neutral mode in its model, VIN write authorization, and complete VIN reload.\n2. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n3. Expect positive response:\n\n$6E $F1 $90\n4. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n5. Expect positive response:\n\n$6E $F1 $90\n6. Expect positive response:\n\n$62 $F1 $90 $31 $48 $47 $43 $4D $38 $32 $36 $33 $33 $41 $30 $30 $34 $33 $35 $32\n7. An independent bench reset observation confirms the ECU restarted and diagnostics are ready.\n8. Expect positive response:\n\n$62 $F1 $90 $31 $48 $47 $43 $4D $38 $32 $36 $33 $33 $41 $30 $30 $34 $33 $35 $32",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "native",
+          "title": "Verify the DCM120 VIN write preconditions and storage reload in the host fixtures"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Establish and verify the baseline test VIN",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+          "expected": "6E F1 90"
+        },
+        {
+          "action": "uds",
+          "title": "Read back the baseline test VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        },
+        {
+          "action": "uds",
+          "title": "Replace the baseline VIN with a different value",
+          "request": "2E F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+          "expected": "6E F1 90"
+        },
+        {
+          "action": "uds",
+          "title": "Read back the changed VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32"
+        },
+        {
+          "action": "operator",
+          "title": "Reset DCM120 using the approved isolated bench procedure and confirm reboot. Do not select a diagnostic session before continuing."
+        },
+        {
+          "action": "uds",
+          "title": "Verify the changed VIN on the first F190 read after reset",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:03:33.572741+00:00",
+  "finished_at": "2026-12-12T14:05:08.321975+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Verify the DCM120 VIN write preconditions and storage reload in the host fixtures",
+      "action": "native",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:03:33.572741+00:00",
+      "finished_at": "2026-12-12T14:04:30.138318+00:00",
+      "request": null,
+      "expected": null,
+      "actual": "Native runner exit code 0",
+      "detail": "Native results: D:\\01_Projects\\TT02ULTRA\\build\\communication-native\\DCM120-xi9e6k4n\\results.log"
+    },
+    {
+      "number": 2,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:04:30.138318+00:00",
+      "finished_at": "2026-12-12T14:04:30.186803+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Establish and verify the baseline test VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:04:30.186803+00:00",
+      "finished_at": "2026-12-12T14:04:30.322692+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "expected": "6E F1 90",
+      "actual": "6E F1 90",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Read back the baseline test VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:04:30.322692+00:00",
+      "finished_at": "2026-12-12T14:04:30.371175+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Replace the baseline VIN with a different value",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:04:30.371175+00:00",
+      "finished_at": "2026-12-12T14:04:30.525611+00:00",
+      "request": "2E F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "expected": "6E F1 90",
+      "actual": "6E F1 90",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 6,
+      "title": "Read back the changed VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:04:30.525611+00:00",
+      "finished_at": "2026-12-12T14:04:30.573462+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "actual": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Reset DCM120 using the approved isolated bench procedure and confirm reboot. Do not select a diagnostic session before continuing.",
+      "action": "operator",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:04:30.573462+00:00",
+      "finished_at": "2026-12-12T14:05:08.274157+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Operator confirmed completion."
+    },
+    {
+      "number": 8,
+      "title": "Verify the changed VIN on the first F190 read after reset",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:05:08.274157+00:00",
+      "finished_at": "2026-12-12T14:05:08.321975+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "actual": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

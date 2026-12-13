@@ -1,0 +1,80 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-018",
+      "revision": 20,
+      "title": "SWRT_SENS_DIAG_SID3E_UnsupportedSubfunctionDefault_NRC12",
+      "requirements": [
+        "123"
+      ],
+      "preconditions": "Use an isolated diagnostic bench. Establish Default Session first.",
+      "steps": "1. Enter Default Session.\n\nSend a physically addressed UDS request:\n\n$10 $01\n2. Send unsupported TesterPresent subfunction 01.\n\nSend a physically addressed UDS request:\n\n$3E $01",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $3E $12",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject 3E 01 in Default Session",
+          "request": "3E 01",
+          "expected": "7F 3E 12"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-018\"\nCASE_REVISION = 20\nPROJECT_VARIANTS = [\"DCM120\", \"SCM110\", \"LMCU100\", \"RXU01\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Enter Default Session\", request=(0x10, 0x01), expected_response=('50', '01', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Reject 3E 01 in Default Session\", request=(0x3E, 0x01), expected_response=('7F', '3E', '12'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T18:12:38.029405+00:00",
+  "finished_at": "2026-12-12T18:12:38.160683+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:12:38.029405+00:00",
+      "finished_at": "2026-12-12T18:12:38.079327+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject 3E 01 in Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:12:38.079327+00:00",
+      "finished_at": "2026-12-12T18:12:38.160683+00:00",
+      "request": "3E 01",
+      "expected": "7F 3E 12",
+      "actual": "7F 3E 12",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.engineering import (FORMAL_REVIEWERS, READY_FOR_REVIEW, case_snapshot, format_rows, linked_case_reports,
-                             requirement_projects, uds_step_text)
+from app.engineering import (FORMAL_REVIEWERS, LEGACY_CASE_FIELDS, READY_FOR_REVIEW, case_snapshot,
+                             format_rows, linked_cases, requirement_projects)
 from app.model import (apply_requirement_review, blank_did, blank_requirement, change_requirement_state,
                        csv_export, load_project, markdown_export, save_project, validate_project)
 from project_fixture import diagnostic_workspace
@@ -17,17 +17,6 @@ from project_fixture import diagnostic_workspace
 class ProjectTests(unittest.TestCase):
     def setUp(self):
         self.project = diagnostic_workspace()
-
-    def test_uds_step_text_labels_responses_and_preserves_named_parameters(self):
-        self.assertEqual(uds_step_text("22 f1 51", "62 f1 51 $major"),
-                         ("Send a physically addressed UDS request:\n\n$22 $F1 $51",
-                          "Expect positive response:\n\n$62 $F1 $51 $major"))
-        self.assertEqual(uds_step_text("22 F1 51", "7F 22 31")[1],
-                         "Expect negative response:\n\n$7F $22 $31")
-        self.assertEqual(uds_step_text("3E 80", "No response")[1], "Expect no response.")
-        self.assertEqual(uds_step_text("22 F1 86", "62 F1 86 ??")[1],
-                         "Expect positive response:\n\n$62 $F1 $86 $XX\n\n"
-                         "$XX matches any one byte. Response length must match the pattern.")
 
     def test_sample_distinguishes_data_and_uds_lengths_and_in_work_state(self):
         did = self.project["dids"][0]
@@ -46,22 +35,18 @@ class ProjectTests(unittest.TestCase):
             self.assertIn(phrase, row["contents"])
         self.assertEqual(did["project_variants"], "DCM120, SCM110")
 
-    def test_case_and_historical_run_validate_stored_automation(self):
-        project = self.project
-        case = project["test_cases"][0]
-        malformed_step = {"action": "uds", "title": "Read software version", "request": "22 F1", "expected": "62 ZZ"}
-        case["automation_steps"] = [malformed_step]
-        with self.assertRaisesRegex(ValueError, "TC-001: Automation step 1"):
-            validate_project(project)
-        snapshot = {key: copy.deepcopy(value) for key, value in case.items() if key != "runs"}
-        del case["automation_steps"]
+    def test_legacy_case_metadata_round_trips_as_archived_data(self):
+        case = self.project["test_cases"][0]
+        case["automation_steps"] = [{"action": "legacy custom step"}]
+        snapshot = case_snapshot(case)
+        snapshot["automation_script"] = "previous script contents"
         case["runs"].append({"timestamp": "2026-11-24T12:00:00Z", "build": "Virtual fixture",
                              "verdict": "Blocked", "actual": "Fixture offline", "evidence": "Test note",
                              "catalog": "None", "specification": snapshot})
-        with self.assertRaisesRegex(ValueError, "TC-001: Automation step 1"):
-            validate_project(project)
-        snapshot["automation_steps"][0]["expected"] = "7F 22 13"
-        validate_project(project)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            saved = save_project(path, self.project, copy.deepcopy(self.project))
+            self.assertEqual(load_project(path)["test_cases"], saved["test_cases"])
 
     def test_round_trip_all_tables_and_history(self):
         baseline = copy.deepcopy(self.project)
@@ -179,32 +164,17 @@ class ProjectTests(unittest.TestCase):
                 save_project(path, candidate, baseline)
             self.assertEqual(load_project(path), baseline)
 
-    def test_requirement_links_keep_latest_relevant_report_per_applicable_case(self):
+    def test_requirement_links_select_applicable_cases(self):
         first, second = self.project["test_cases"][:2]
         requirement_id = first["requirements"][0]
         second["requirements"] = [requirement_id]
-        self.project["test_cases"] = [first, second]
-
-        def record(case, verdict, *, requirements=None):
-            snapshot = case_snapshot(case)
-            if requirements is not None:
-                snapshot["requirements"] = requirements
-            case["runs"].append(dict(project="DCM120", verdict=verdict, build="Synthetic", specification=snapshot))
-
-        def result():
-            return {case["id"]: run["verdict"] if run else None for case, run in
-                    linked_case_reports(self.project, "DCM120", requirement_id)}
-
-        record(first, "Pass", requirements=[])
-        self.assertEqual(result(), {first["id"]: None, second["id"]: None})
-        record(first, "Pass")
-        self.assertEqual(result(), {first["id"]: "Pass", second["id"]: None})
-        record(second, "Inconclusive")
-        self.assertEqual(result(), {first["id"]: "Pass", second["id"]: "Inconclusive"})
-        record(first, "Blocked")
-        record(second, "Fail")
-        record(first, "Pass", requirements=[])
-        self.assertEqual(result(), {first["id"]: "Blocked", second["id"]: "Fail"})
+        first["project_variants"] = ["DCM120"]
+        second["project_variants"] = ["SCM110"]
+        self.assertEqual(linked_cases(self.project, "DCM120", requirement_id), [first])
+        self.assertEqual(linked_cases(self.project, "SCM110", requirement_id), [second])
+        second["state"] = "Obsolete"
+        self.assertEqual(linked_cases(self.project, "SCM110", requirement_id), [])
+        self.assertEqual(linked_cases(self.project, "SCM110", requirement_id, include_obsolete=True), [second])
 
     def test_failed_replace_preserves_old_file_and_cleans_temp(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -371,7 +341,7 @@ class ProjectTests(unittest.TestCase):
                 self.assertIn("without a security unlock", rows[security_index + 1]["contents"])
                 self.assertEqual(rows[security_index + 2]["contents"], "Functionality")
                 self.assertTrue(any(row["contents"] == "Negative response codes (NRCs)" for row in rows))
-        from app.engineering import build_test_script, duplicate_automated_case, linked_case_reports, requirement_variant_index
+        from app.engineering import duplicate_test_procedure, requirement_variant_index
         active_dids = [dict(did, requirements=[row for row in did["requirements"] if row["state"] != "Obsolete"])
                        for did in project["dids"]]
         variants = requirement_variant_index(dict(
@@ -383,93 +353,55 @@ class ProjectTests(unittest.TestCase):
                    for identifier in case["requirements"] for variant in case["project_variants"]}
         self.assertEqual(covered, required)
         for case in cases:
-            self.assertIsNone(duplicate_automated_case(case, cases))
-            self.assertTrue(case.get("automation_steps"), case["id"])
-            for project_name in case["project_variants"]:
-                exported = build_test_script(project, case, project_name)
-                self.assertEqual(exported["case"]["id"], case["id"])
-                self.assertEqual(exported["case"]["revision"], case["revision"])
-                self.assertEqual(exported["project"], project_name)
+            self.assertIsNone(duplicate_test_procedure(case, cases))
+            self.assertFalse(set(LEGACY_CASE_FIELDS) & case.keys())
+            self.assertTrue(case["procedure_steps"])
         drive_rejection = next(case for case in cases if case["id"] == "TC-037")
         self.assertEqual(drive_rejection["requirements"], ["136"])
-        vin_writes = [(step, written) for step, written in
-                      zip(drive_rejection["automation_steps"], drive_rejection["procedure_steps"])
-                      if step.get("request", "").startswith("2E F1 90 ")]
-        self.assertEqual(len(vin_writes), 2)
-        for step, written in vin_writes:
-            self.assertEqual(step["expected"], "7F 2E 22")
-            self.assertEqual((written["title"], written["expected"]),
-                             uds_step_text(step["request"], step["expected"]))
+        steps = drive_rejection["procedure_steps"]
+        self.assertEqual(len(steps), 7)
+        self.assertIn("isolation checkpoint", drive_rejection["preconditions"])
+        self.assertIn("maintain propulsion isolation throughout", drive_rejection["preconditions"])
+        self.assertIn("not independent mode readback", drive_rejection["preconditions"])
+        for index, direction in ((0, "Forward"), (3, "Reverse")):
+            self.assertIn(direction, steps[index]["title"])
+            self.assertIn("$7F $2E $22", steps[index + 2]["expected"])
+        self.assertIn("Neutral", steps[-1]["title"])
+        self.assertIn("Neutral", steps[-1]["expected"])
         reusable_did_cases = {
-            "158": {"TC-005"}, "159": {"TC-044"}, "160": {"TC-003", "TC-045"}, "161": {"TC-046"},
+            "158": {"TC-005"}, "159": {"TC-044"}, "160": {"TC-003"}, "161": {"TC-046"},
             "162": {"TC-047"}, "163": {"TC-013"}, "164": {"TC-004", "TC-008"},
         }
         for identifier, expected in reusable_did_cases.items():
             for variant in variants[identifier]:
-                reports = linked_case_reports(project, variant, identifier)
-                self.assertEqual({case["id"] for case, _ in reports}, expected)
-        length_requests = {step["request"] for case, _ in linked_case_reports(project, "DCM120", "160")
-                           for step in case["automation_steps"] if step.get("expected") == "7F 22 13"}
-        self.assertTrue({"22", "22 F1", "22 F1 51 00"} <= length_requests)
+                linked = linked_cases(project, variant, identifier)
+                self.assertEqual({case["id"] for case in linked}, expected)
+        case, = linked_cases(project, "DCM120", "160")
+        length_requests = {step["title"].splitlines()[-1] for step in case["procedure_steps"]
+                           if "$7F $22 $13" in step["expected"]}
+        self.assertTrue({"$22", "$22 $F1", "$22 $F1 $51 $00"} <= length_requests)
         default_vin_rejection = next(case for case in cases if case["id"] == "TC-012")
         self.assertEqual(default_vin_rejection["requirements"], ["63"])
-        self.assertEqual([step["expected"] for step in default_vin_rejection["automation_steps"]
-                          if step["request"].startswith("2E ")], ["7F 2E 31"])
+        self.assertTrue(any("$7F $2E $31" in step["expected"] for step in default_vin_rejection["procedure_steps"]))
 
         service_rows = {row["id"]: row for row in project["diagnostic_services"] if row["id"] not in reusable_did_cases}
         service_cases = [case for case in cases
                          if case.get("state") != "Obsolete" and set(case["requirements"]) & service_rows.keys()]
         tester_present_cases = {
-            "119": {"TC-033"}, "120": {"TC-034"}, "122": {"TC-035", "TC-066"}, "123": {"TC-018", "TC-067"},
+            "119": {"TC-033"}, "120": {"TC-034"}, "122": {"TC-035", "TC-066"},
+            "123": {"TC-018", "TC-067", "TC-080", "TC-081", "TC-082"},
         }
         for requirement_id, case_ids in tester_present_cases.items():
             self.assertEqual({case["id"] for case in service_cases if requirement_id in case["requirements"]}, case_ids)
-        checks_by_requirement = {}
         for case in service_cases:
             links = set(case["requirements"]) & service_rows.keys()
             self.assertEqual(len(links), 1, case["id"])
-            requirement_id = links.pop()
+            requirement_id = next(iter(links))
             sid = service_rows[requirement_id]["section"].split("(0x")[1][:2]
-            steps = case["automation_steps"]
-            if sid == "11":
-                reset_requests = [step["title"] for step in case["procedure_steps"] if "$11" in step["title"]]
-                self.assertEqual(len(reset_requests), 1, case["id"])
-                continue
-            service_steps = [(index, step) for index, step in enumerate(steps)
-                             if step.get("request", "").split()[:1] == [sid]
-                             and not step["title"].startswith("Setup:")]
-            if requirement_id in tester_present_cases:
-                self.assertEqual([step["request"] for step in steps if step["title"].startswith("Setup:")],
-                                 ["10 01", "10 03"])
-                self.assertEqual(len({step["expected"] for _, step in service_steps}), 1, case["id"])
-                checks_by_requirement.setdefault(requirement_id, []).extend(
-                    (step["request"], step["expected"]) for _, step in service_steps)
-                continue
-            self.assertEqual(len(service_steps), 2 if requirement_id in {"154", "155", "157"} else 1, case["id"])
-            index, step = service_steps[0]
-            checks_by_requirement.setdefault(requirement_id, []).extend(
-                (service_step["request"], service_step["expected"]) for _, service_step in service_steps)
-            if requirement_id == "121":
-                self.assertEqual(steps[index + 1]["duration_ms"], 2200)
-                self.assertEqual(steps[index + 2]["expected"], "62 F1 86 03")
-            if requirement_id in ("121", "124"):
-                self.assertEqual(steps[-1]["expected"], "62 F1 86 01")
-
-        self.assertCountEqual(checks_by_requirement["154"], [
-            ("10 01", "50 01 00 32 01 F4"), ("10 03", "50 03 00 32 01 F4")])
-        self.assertCountEqual(checks_by_requirement["155"], [("10 81", "No response"), ("10 83", "No response")])
-        self.assertCountEqual(checks_by_requirement["157"], [("10", "7F 10 13"), ("10 01 00", "7F 10 13")])
-        self.assertCountEqual(checks_by_requirement["119"], [("3E 00", "7E 00")] * 2)
-        self.assertCountEqual(checks_by_requirement["120"], [("3E 80", "No response")] * 2)
-        self.assertCountEqual(checks_by_requirement["121"], [("3E 00", "7E 00"), ("3E 80", "No response")])
-        self.assertCountEqual(checks_by_requirement["122"],
-                              [(request, "7F 3E 13") for request in ("3E", "3E 00 00", "3E 80 00")] * 2)
-        self.assertCountEqual(checks_by_requirement["123"],
-                              [(request, "7F 3E 12") for request in ("3E 01", "3E 81")] * 2)
-        self.assertCountEqual(checks_by_requirement["124"], [("3E 00 00", "7F 3E 13"), ("3E 01", "7F 3E 12")])
+            self.assertTrue(any(f"${sid}" in step["title"] for step in case["procedure_steps"]), case["id"])
 
     def test_shared_case_uses_requirement_variants_and_identifies_project_copies(self):
-        from app.engineering import (build_test_script, case_in_project, duplicate_automated_case,
+        from app.engineering import (case_in_project, case_projects, duplicate_test_procedure,
                                      requirement_variant_index)
         case = {"id": "TC-001", "revision": 1, "title": "Read firmware", "requirements": ["1"],
                 "preconditions": "Use an isolated bench.", "steps": "Read F151.", "expected": "Read the version.",
@@ -482,14 +414,11 @@ class ProjectTests(unittest.TestCase):
         variants = requirement_variant_index(project)
         self.assertTrue(case_in_project(case, "SCM110", variants))
         self.assertFalse(case_in_project(case, "RXU01", variants))
-        self.assertEqual(build_test_script(project, case, "SCM110")["case"]["project_variants"],
-                         ["DCM120", "SCM110"])
-        with self.assertRaises(ValueError):
-            build_test_script(project, case, "RXU01")
+        self.assertEqual(case_projects(case, variants), {"DCM120", "SCM110"})
         copy_of_case = dict(case, id="TC-002", project_variants=["SCM110"])
-        self.assertEqual(duplicate_automated_case(copy_of_case, [case]), "TC-001")
+        self.assertEqual(duplicate_test_procedure(copy_of_case, [case]), "TC-001")
         different_procedure = dict(copy_of_case, preconditions="Start in Extended Session.")
-        self.assertIsNone(duplicate_automated_case(different_procedure, [case]))
+        self.assertIsNone(duplicate_test_procedure(different_procedure, [case]))
 
     def test_communication_validation_history_and_exports(self):
         from app.model import WORKING_PROJECT_PATH, next_requirement_id
@@ -708,6 +637,7 @@ class ProjectTests(unittest.TestCase):
         candidate["dids"][0]["requirements"][3]["type"] = "Information"
         with self.assertRaisesRegex(ValueError, "test links"):
             validate_project(candidate)
+
 
 
 if __name__ == "__main__":

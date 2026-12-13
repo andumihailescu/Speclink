@@ -293,13 +293,13 @@ class RequirementsWindow(QMainWindow):
             navigator_state = self.settings.value("requirements/navigator-splitter")
             if navigator_state is not None:
                 self.requirements_splitter.restoreState(navigator_state)
-            for key, header, resize_rows in self._requirement_column_layouts():
+            for key, header, update_layout in self._column_layouts():
                 state = self.settings.value(key)
                 if state is not None:
                     with QSignalBlocker(header):
                         restored = header.restoreState(state)
                     if restored:
-                        resize_rows()
+                        update_layout()
         self._set_dirty(False)
         self.statusBar().showMessage(startup_message)
 
@@ -1203,18 +1203,20 @@ class RequirementsWindow(QMainWindow):
             self.table.commitData(editor)
             self.table.closeEditor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
 
-    def _requirement_column_layouts(self):
+    def _column_layouts(self):
         return (
             ("requirements/columns-v3", self.table.horizontalHeader(), self.resize_format_rows),
             ("diagnostic-services/columns-v1", self.diagnostic_services.entries.horizontalHeader(),
              self.diagnostic_services.resize_rows),
+            ("test-cases/columns-v1", self.engineering.case_table.horizontalHeader(),
+             self.engineering._position_case_header_controls),
         )
 
     def closeEvent(self, event):
         if self.confirm_unsaved():
             if self.settings is not None:
                 self.settings.setValue("requirements/navigator-splitter", self.requirements_splitter.saveState())
-                for key, header, _ in self._requirement_column_layouts():
+                for key, header, _ in self._column_layouts():
                     self.settings.setValue(key, header.saveState())
                 self.settings.sync()
             event.accept()

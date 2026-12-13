@@ -1,0 +1,184 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-016",
+      "revision": 20,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_PersistentVIN_PositiveResponse",
+      "requirements": [
+        "115"
+      ],
+      "preconditions": "Use DCM120 on an authorized bench through Simlink with settled Neutral and an idle ESC relay.",
+      "steps": "1. Enter Extended Session.\n\nSend a physically addressed UDS request:\n\n$10 $03\n2. Write and verify the baseline test VIN.\n\nSend a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n3. Read back the baseline test VIN.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $90\n4. Write and verify the changed test VIN.\n\nSend a physically addressed UDS request:\n\n$2E $F1 $90 $31 $48 $47 $43 $4D $38 $32 $36 $33 $33 $41 $30 $30 $34 $33 $35 $32\n5. Read back the changed test VIN.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $90\n6. Reset DCM120 through the UDS Hard Reset request.\n\nSend a physically addressed UDS request:\n\n$11 $01\n7. Wait briefly for DCM120 to reboot.\n8. Read the VIN after reset without selecting a diagnostic session first.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $90",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$6E $F1 $90\n3. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n4. Expect positive response:\n\n$6E $F1 $90\n5. Expect positive response:\n\n$62 $F1 $90 $31 $48 $47 $43 $4D $38 $32 $36 $33 $33 $41 $30 $30 $34 $33 $35 $32\n6. Expect positive response:\n\n$51 $01\n7. The ECU returns to Default Session and diagnostics become available.\n8. Expect positive response:\n\n$62 $F1 $90 $31 $48 $47 $43 $4D $38 $32 $36 $33 $33 $41 $30 $30 $34 $33 $35 $32",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Write the baseline test VIN",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+          "expected": "6E F1 90"
+        },
+        {
+          "action": "uds",
+          "title": "Read the baseline test VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        },
+        {
+          "action": "uds",
+          "title": "Write the changed test VIN",
+          "request": "2E F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+          "expected": "6E F1 90"
+        },
+        {
+          "action": "uds",
+          "title": "Read the changed test VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32"
+        },
+        {
+          "action": "uds",
+          "title": "Reset DCM120",
+          "request": "11 01",
+          "expected": "51 01"
+        },
+        {
+          "action": "wait",
+          "title": "Wait for reboot",
+          "duration_ms": 500
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN after reset",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-016\"\nCASE_REVISION = 20\nPROJECT_VARIANTS = [\"DCM120\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Enter Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Write the baseline test VIN\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x38), expected_response=('6E', 'F1', '90'))\n    yield test.send_uds_request(title=\"Read the baseline test VIN\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '31', '4D', '38', '47', '44', '4D', '39', '41', '58', '4B', '50', '30', '34', '32', '37', '38', '38'))\n    yield test.send_uds_request(title=\"Write the changed test VIN\", request=(0x2E, 0xF1, 0x90, 0x31, 0x48, 0x47, 0x43, 0x4D, 0x38, 0x32, 0x36, 0x33, 0x33, 0x41, 0x30, 0x30, 0x34, 0x33, 0x35, 0x32), expected_response=('6E', 'F1', '90'))\n    yield test.send_uds_request(title=\"Read the changed test VIN\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '31', '48', '47', '43', '4D', '38', '32', '36', '33', '33', '41', '30', '30', '34', '33', '35', '32'))\n    yield test.send_uds_request(title=\"Reset DCM120\", request=(0x11, 0x01), expected_response=('51', '01'))\n    yield test.wait_ms(duration_ms=500, title=\"Wait for reboot\")\n    yield test.send_uds_request(title=\"Verify the VIN after reset\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '31', '48', '47', '43', '4D', '38', '32', '36', '33', '33', '41', '30', '30', '34', '33', '35', '32'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-13T09:53:56.507684+00:00",
+  "finished_at": "2026-12-13T09:53:57.749366+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:56.507684+00:00",
+      "finished_at": "2026-12-13T09:53:56.663931+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Write the baseline test VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:56.663931+00:00",
+      "finished_at": "2026-12-13T09:53:56.807044+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "expected": "6E F1 90",
+      "actual": "6E F1 90",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Read the baseline test VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:56.807044+00:00",
+      "finished_at": "2026-12-13T09:53:56.856401+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Write the changed test VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:56.856401+00:00",
+      "finished_at": "2026-12-13T09:53:56.999535+00:00",
+      "request": "2E F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "expected": "6E F1 90",
+      "actual": "6E F1 90",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Read the changed test VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:56.999535+00:00",
+      "finished_at": "2026-12-13T09:53:57.049653+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "actual": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 6,
+      "title": "Reset DCM120",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:57.049653+00:00",
+      "finished_at": "2026-12-13T09:53:57.130531+00:00",
+      "request": "11 01",
+      "expected": "51 01",
+      "actual": "51 01",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Wait for reboot",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:57.130531+00:00",
+      "finished_at": "2026-12-13T09:53:57.652494+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 8,
+      "title": "Verify the VIN after reset",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:57.652494+00:00",
+      "finished_at": "2026-12-13T09:53:57.749366+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "actual": "62 F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

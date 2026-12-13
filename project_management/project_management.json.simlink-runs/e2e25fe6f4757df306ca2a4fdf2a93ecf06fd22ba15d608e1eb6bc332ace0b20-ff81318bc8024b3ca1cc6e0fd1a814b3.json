@@ -1,0 +1,115 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-067",
+      "revision": 4,
+      "title": "SWRT_SENS_DIAG_SID3E_SuppressedUnsupportedSubfunction_NRC12",
+      "requirements": [
+        "123"
+      ],
+      "preconditions": "Use the selected ECU on an isolated diagnostic bench. Disable periodic TesterPresent and other testers.",
+      "steps": "1. Select Default Session.\n\nSend a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$3E $81\n3. Select Extended Session.\n\nSend a physically addressed UDS request:\n\n$10 $03\n4. Send a physically addressed UDS request:\n\n$3E $81",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $3E $12\n3. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n4. Expect negative response:\n\n$7F $3E $12",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Setup: select Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Check 3E 81 in Default Session",
+          "request": "3E 81",
+          "expected": "7F 3E 12"
+        },
+        {
+          "action": "uds",
+          "title": "Setup: select Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Check 3E 81 in Extended Session",
+          "request": "3E 81",
+          "expected": "7F 3E 12"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:12:33.528144+00:00",
+  "finished_at": "2026-12-12T14:12:33.724966+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Setup: select Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:33.528144+00:00",
+      "finished_at": "2026-12-12T14:12:33.561878+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Check 3E 81 in Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:33.561878+00:00",
+      "finished_at": "2026-12-12T14:12:33.631114+00:00",
+      "request": "3E 81",
+      "expected": "7F 3E 12",
+      "actual": "7F 3E 12",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Setup: select Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:33.631114+00:00",
+      "finished_at": "2026-12-12T14:12:33.679997+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Check 3E 81 in Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:33.679997+00:00",
+      "finished_at": "2026-12-12T14:12:33.724966+00:00",
+      "request": "3E 81",
+      "expected": "7F 3E 12",
+      "actual": "7F 3E 12",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

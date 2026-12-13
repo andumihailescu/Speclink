@@ -1,0 +1,206 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-031",
+      "revision": 5,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF151_IncorrectLength_NRC13",
+      "requirements": [
+        "36",
+        "9"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$22 $F1 $51\n3. Send a physically addressed UDS request:\n\n$2E $F1 $51\n4. Send a physically addressed UDS request:\n\n$2E $F1 $51 $00 $00 $00 $00\n5. Send a physically addressed UDS request:\n\n$2E $F1 $51 $00 $00 $00 $00 $00 $00\n6. Send a physically addressed UDS request:\n\n$10 $01\n7. Send a physically addressed UDS request:\n\n$2E $F1 $51\n8. Send a physically addressed UDS request:\n\n$2E $F1 $51 $00 $00 $00 $00\n9. Send a physically addressed UDS request:\n\n$2E $F1 $51 $00 $00 $00 $00 $00 $00",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$62 $F1 $51 $XX $XX $XX $XX $XX\n\n$XX matches any one byte. Response length must match the pattern.\n3. Expect negative response:\n\n$7F $2E $13\n4. Expect negative response:\n\n$7F $2E $31\n5. Expect negative response:\n\n$7F $2E $31\n6. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n7. Expect negative response:\n\n$7F $2E $13\n8. Expect negative response:\n\n$7F $2E $31\n9. Expect negative response:\n\n$7F $2E $31",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify that F151 returns five data bytes in Extended Session",
+          "request": "22 F1 51",
+          "expected": "62 F1 51 $XX $XX $XX $XX $XX"
+        },
+        {
+          "action": "uds",
+          "title": "Reject an empty F151 write",
+          "request": "2E F1 51",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject four data bytes on read-only F151",
+          "request": "2E F1 51 00 00 00 00",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Reject six data bytes on read-only F151",
+          "request": "2E F1 51 00 00 00 00 00 00",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject an empty F151 write",
+          "request": "2E F1 51",
+          "expected": "7F 2E 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject four data bytes on read-only F151",
+          "request": "2E F1 51 00 00 00 00",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Reject six data bytes on read-only F151",
+          "request": "2E F1 51 00 00 00 00 00 00",
+          "expected": "7F 2E 31"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:06:04.199474+00:00",
+  "finished_at": "2026-12-12T14:06:04.623906+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.199474+00:00",
+      "finished_at": "2026-12-12T14:06:04.223929+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Verify that F151 returns five data bytes in Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.223929+00:00",
+      "finished_at": "2026-12-12T14:06:04.272426+00:00",
+      "request": "22 F1 51",
+      "expected": "62 F1 51 $XX $XX $XX $XX $XX",
+      "actual": "62 F1 51 01 00 01 31 1A",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject an empty F151 write",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.272426+00:00",
+      "finished_at": "2026-12-12T14:06:04.320904+00:00",
+      "request": "2E F1 51",
+      "expected": "7F 2E 13",
+      "actual": "7F 2E 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Reject four data bytes on read-only F151",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.320904+00:00",
+      "finished_at": "2026-12-12T14:06:04.375426+00:00",
+      "request": "2E F1 51 00 00 00 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Reject six data bytes on read-only F151",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.375426+00:00",
+      "finished_at": "2026-12-12T14:06:04.423921+00:00",
+      "request": "2E F1 51 00 00 00 00 00 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 6,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.423921+00:00",
+      "finished_at": "2026-12-12T14:06:04.472408+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Reject an empty F151 write",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.472408+00:00",
+      "finished_at": "2026-12-12T14:06:04.520865+00:00",
+      "request": "2E F1 51",
+      "expected": "7F 2E 13",
+      "actual": "7F 2E 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 8,
+      "title": "Reject four data bytes on read-only F151",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.520865+00:00",
+      "finished_at": "2026-12-12T14:06:04.575405+00:00",
+      "request": "2E F1 51 00 00 00 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 9,
+      "title": "Reject six data bytes on read-only F151",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:06:04.575405+00:00",
+      "finished_at": "2026-12-12T14:06:04.623906+00:00",
+      "request": "2E F1 51 00 00 00 00 00 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

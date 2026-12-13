@@ -1,0 +1,185 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-075",
+      "revision": 2,
+      "title": "SWRT_SENS_DIAG_SID3E_NormalTesterPresent_S3Refresh",
+      "requirements": [
+        "17",
+        "121"
+      ],
+      "preconditions": "Use an isolated diagnostic bench with physical ISO-TP addressing. Disable periodic TesterPresent and other testers.",
+      "steps": "1. Setup: select session 0x03\n\nSend a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$22 $F1 $86\n3. Wait 3.2 s from Extended Session entry\n4. Send a physically addressed UDS request:\n\n$3E $00\n5. Wait 2.2 s to pass the original 5.1 s S3 deadline\n6. Send a physically addressed UDS request:\n\n$22 $F1 $86\n7. Wait 5.2 s without sending TesterPresent\n8. Send a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$62 $F1 $86 $03\n3. Wait 3,200 ms before continuing.\n4. Expect positive response:\n\n$7E $00\n5. Wait 2,200 ms before continuing.\n6. Expect positive response:\n\n$62 $F1 $86 $03\n7. Wait 5,200 ms before continuing.\n8. Expect positive response:\n\n$62 $F1 $86 $01",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Setup: select session 0x03",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Observe active session 0x03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "wait",
+          "title": "Wait 3.2 s from Extended Session entry",
+          "duration_ms": 3200
+        },
+        {
+          "action": "uds",
+          "title": "Refresh S3",
+          "request": "3E 00",
+          "expected": "7E 00"
+        },
+        {
+          "action": "wait",
+          "title": "Wait 2.2 s to pass the original 5.1 s S3 deadline",
+          "duration_ms": 2200
+        },
+        {
+          "action": "uds",
+          "title": "Observe active session 0x03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "wait",
+          "title": "Wait 5.2 s without sending TesterPresent",
+          "duration_ms": 5200
+        },
+        {
+          "action": "uds",
+          "title": "Observe active session 0x01",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 01"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:12:34.423934+00:00",
+  "finished_at": "2026-12-12T14:12:45.949445+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Setup: select session 0x03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:34.423934+00:00",
+      "finished_at": "2026-12-12T14:12:34.467704+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Observe active session 0x03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:34.467704+00:00",
+      "finished_at": "2026-12-12T14:12:35.134080+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Wait 3.2 s from Extended Session entry",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:35.134080+00:00",
+      "finished_at": "2026-12-12T14:12:38.365222+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 4,
+      "title": "Refresh S3",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:38.365222+00:00",
+      "finished_at": "2026-12-12T14:12:38.416088+00:00",
+      "request": "3E 00",
+      "expected": "7E 00",
+      "actual": "7E 00",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Wait 2.2 s to pass the original 5.1 s S3 deadline",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:38.416088+00:00",
+      "finished_at": "2026-12-12T14:12:40.613652+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 6,
+      "title": "Observe active session 0x03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:40.613652+00:00",
+      "finished_at": "2026-12-12T14:12:40.664639+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Wait 5.2 s without sending TesterPresent",
+      "action": "wait",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:40.664639+00:00",
+      "finished_at": "2026-12-12T14:12:45.894921+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Wait completed."
+    },
+    {
+      "number": 8,
+      "title": "Observe active session 0x01",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:45.894921+00:00",
+      "finished_at": "2026-12-12T14:12:45.949445+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 01",
+      "actual": "62 F1 86 01",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

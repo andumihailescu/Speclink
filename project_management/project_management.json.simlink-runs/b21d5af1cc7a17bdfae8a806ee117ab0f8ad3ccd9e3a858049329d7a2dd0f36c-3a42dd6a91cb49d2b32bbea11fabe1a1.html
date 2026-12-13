@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TC-012 ? Test execution report</title>
+<style>
+body {margin: 2rem auto; padding: 0 1rem; max-width: 76rem; font: 16px/1.5 system-ui, sans-serif; color: #172437;}
+h1 {overflow-wrap: anywhere;}
+dl {display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem;}
+dt {font-weight: bold;} dd {margin: 0;}
+table {border-collapse: collapse; width: 100%;} th, td {padding: .6rem; border: 1px solid #cbd5e1; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere;}
+th {background: #e8eef5;} .table {overflow-x: auto;}
+.verdict {display: inline-block; font-weight: bold; padding: .3rem .7rem; border-radius: .35rem;}
+.pass {color: #17542e; background: #d7f4df;} .fail {color: #8d1c24; background: #ffe0e4;}
+.other {color: #654516; background: #fff0cc;}
+</style></head>
+<body><p>Simlink test execution report</p><h1>SWRT_SENS_DIAG_SID2E_DIDF190_UnsupportedSession_NRC31</h1>
+<p class="verdict pass">Passed</p><dl><div><dt>Test case</dt><dd>TC-012 ? Revision 26</dd></div><div><dt>ECU</dt><dd>DCM120</dd></div><div><dt>Software version</dt><dd>SW 01.00.01</dd></div><div><dt>Started</dt><dd>2026-12-12T18:10:22.906729+00:00</dd></div><div><dt>Finished</dt><dd>2026-12-12T18:10:23.219315+00:00</dd></div><div><dt>Diagnostic catalog</dt><dd>tt02-diagnostics r4</dd></div></dl>
+<p>All test steps passed.</p>
+<h2>Step results</h2><div class="table"><table><thead><tr>
+<th scope="col">Step</th><th scope="col">Result</th><th scope="col">Request</th><th scope="col">Expected</th><th scope="col">Actual</th><th scope="col">Details</th>
+</tr></thead><tbody><tr><td>1. Setup: select Default Session</td><td>Passed</td><td>10 01</td><td>50 01 00 32 01 F4</td><td>50 01 00 32 01 F4</td><td>DCM120 response received.</td></tr><tr><td>2. Capture the VIN already stored on the bench ECU</td><td>Passed</td><td>22 F1 90</td><td>62 F1 90 $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX</td><td>62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39</td><td>DCM120 response received.</td></tr><tr><td>3. Check Default Session write rejection</td><td>Passed</td><td>2E F1 90 31 48 47 43 4D 38 32 36 33 33 41 30 30 34 33 35 32</td><td>7F 2E 31</td><td>7F 2E 31</td><td>DCM120 response received.</td></tr><tr><td>4. Verify the captured VIN is unchanged</td><td>Passed</td><td>22 F1 90</td><td>62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39</td><td>62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39</td><td>DCM120 response received.</td></tr></tbody></table></div>
+</body></html>

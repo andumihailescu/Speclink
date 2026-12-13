@@ -1,0 +1,62 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-052",
+      "revision": 5,
+      "title": "SWRT_SENS_DIAG_SID10_UnsupportedSessionSuppressed_NRC12",
+      "requirements": [
+        "156"
+      ],
+      "preconditions": "Use an isolated diagnostic bench with physical ISO-TP addressing. Disable periodic TesterPresent and other testers.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $82",
+      "expected": "1. Expect negative response:\n\n$7F $10 $12",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Send the invalid session request",
+          "request": "10 82",
+          "expected": "7F 10 12"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-052\"\nCASE_REVISION = 5\nPROJECT_VARIANTS = [\"DCM120\", \"SCM110\", \"LMCU100\", \"RXU01\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Send the invalid session request\", request=(0x10, 0x82), expected_response=('7F', '10', '12'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T18:13:58.741155+00:00",
+  "finished_at": "2026-12-12T18:13:58.883828+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Send the invalid session request",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:13:58.741155+00:00",
+      "finished_at": "2026-12-12T18:13:58.883828+00:00",
+      "request": "10 82",
+      "expected": "7F 10 12",
+      "actual": "7F 10 12",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

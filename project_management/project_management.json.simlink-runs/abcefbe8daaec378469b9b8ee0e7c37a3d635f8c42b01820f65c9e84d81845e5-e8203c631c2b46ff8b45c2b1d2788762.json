@@ -1,0 +1,77 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-060",
+      "revision": 11,
+      "title": "SWRT_SENS_DIAG_SID11_UnsupportedResetSubfunction_NRC12",
+      "requirements": [
+        "151"
+      ],
+      "preconditions": "Use the approved isolated DCM120 bench with propulsion physically disconnected, CAN capture, one diagnostic tester and periodic TesterPresent disabled. Settle Neutral with the ESC relay idle. Establish Extended Session before sending SID 11 requests.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$11 $02",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $11 $12",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Setup: select Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject the unsupported reset subfunction",
+          "request": "11 02",
+          "expected": "7F 11 12"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-060\"\nCASE_REVISION = 11\nPROJECT_VARIANTS = [\"DCM120\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Setup: select Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Reject the unsupported reset subfunction\", request=(0x11, 0x02), expected_response=('7F', '11', '12'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-13T09:56:52.459730+00:00",
+  "finished_at": "2026-12-13T09:56:52.651773+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Setup: select Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:56:52.459730+00:00",
+      "finished_at": "2026-12-13T09:56:52.602423+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject the unsupported reset subfunction",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:56:52.602423+00:00",
+      "finished_at": "2026-12-13T09:56:52.651773+00:00",
+      "request": "11 02",
+      "expected": "7F 11 12",
+      "actual": "7F 11 12",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

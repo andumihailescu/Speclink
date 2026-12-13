@@ -1,0 +1,56 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-054",
+      "revision": 8,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetFromExtended_PositiveResponse",
+      "requirements": [
+        "118"
+      ],
+      "preconditions": "Use the approved isolated DCM120 bench with propulsion physically disconnected, CAN capture, one diagnostic tester and periodic TesterPresent disabled. Settle Neutral with the ESC relay idle. Select Extended Session and confirm F186 reports 03. Time all observations from Extended Session entry and complete them before its original 5.1 s S3 deadline.",
+      "steps": "1. Set the bench drive-mode signal to Neutral and keep the ESC relay idle. Before starting the timed diagnostic sequence, use read-only debugger inspection to record the applied DriveController::currentMode and transitionPhase. Confirm a 1,500 us neutral throttle output and idle relay, then resume normal execution. Maintain these conditions for at least 21.5 ms before transmitting 10 03 and keep them stable through the timed reset check.\n2. Set Extended Session and start timing.\n\nSend a physically addressed UDS request:\n\n$10 $03\n3. Check the initial session.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n4. Send a physically addressed UDS request:\n\n$11 $01\n5. Read F186 as soon as communication permits.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. The observed applied mode is Neutral, transitionPhase is None, throttle output is neutral and the ESC relay is idle. Record the observed setup and complete the settling interval before starting the timer.\n2. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n3. Expect positive response:\n\n$62 $F1 $86 $03\n4. Expect positive response:\n\n$51 $01\n5. Expect positive response:\n\n$62 $F1 $86 $01\n\nCapture the result before the original Extended Session S3 deadline.",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "operator",
+          "title": "Verify and record applied settled Neutral, then run the written positive 11 01 reset check and attach the CAN trace."
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:11:17.432621+00:00",
+  "finished_at": "2026-12-12T14:11:27.999470+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Verify and record applied settled Neutral, then run the written positive 11 01 reset check and attach the CAN trace.",
+      "action": "operator",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:11:17.432621+00:00",
+      "finished_at": "2026-12-12T14:11:27.999470+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Operator confirmed completion."
+    }
+  ]
+}

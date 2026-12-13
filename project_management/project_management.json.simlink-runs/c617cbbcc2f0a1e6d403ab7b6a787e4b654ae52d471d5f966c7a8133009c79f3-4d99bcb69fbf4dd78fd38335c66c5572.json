@@ -1,0 +1,145 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-056",
+      "revision": 14,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetInForwardAndReverse_NRC22",
+      "requirements": [
+        "149"
+      ],
+      "preconditions": "Use DCM120 on an authorized isolated bench. Simlink executes the UDS steps; operator checkpoints establish and verify Forward or Reverse.",
+      "steps": "1. Set and verify Forward drive mode.\n2. Enter Extended Session.\n\nSend a physically addressed UDS request:\n\n$10 $03\n3. Verify active Extended Session.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n4. Send ECU Hard Reset in Forward.\n\nSend a physically addressed UDS request:\n\n$11 $01\n5. Verify Extended Session remains active.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n6. Set and verify Reverse drive mode.\n7. Enter Extended Session again.\n\nSend a physically addressed UDS request:\n\n$10 $03\n8. Verify active Extended Session.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n9. Send ECU Hard Reset in Reverse.\n\nSend a physically addressed UDS request:\n\n$11 $01\n10. Verify Extended Session remains active.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. The applied and observed mode is Forward.\n2. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n3. Expect positive response:\n\n$62 $F1 $86 $03\n4. Expect negative response:\n\n$7F $11 $22\n5. Expect positive response:\n\n$62 $F1 $86 $03\n6. The applied and observed mode is Reverse.\n7. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n8. Expect positive response:\n\n$62 $F1 $86 $03\n9. Expect negative response:\n\n$7F $11 $22\n10. Expect positive response:\n\n$62 $F1 $86 $03",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "operator",
+          "title": "Set and verify Forward drive mode"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session in Forward",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "uds",
+          "title": "Reject ECU Hard Reset in Forward",
+          "request": "11 01",
+          "expected": "7F 11 22"
+        },
+        {
+          "action": "uds",
+          "title": "Verify session remains Extended in Forward",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "operator",
+          "title": "Set and verify Reverse drive mode"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session again",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session in Reverse",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "uds",
+          "title": "Reject ECU Hard Reset in Reverse",
+          "request": "11 01",
+          "expected": "7F 11 22"
+        },
+        {
+          "action": "uds",
+          "title": "Verify session remains Extended in Reverse",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-056\"\nCASE_REVISION = 14\nPROJECT_VARIANTS = [\"DCM120\"]\n\n\ndef run(test):\n    yield test.operator_checkpoint(title=\"Set and verify Forward drive mode\")\n    yield test.send_uds_request(title=\"Enter Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Verify active session in Forward\", request=(0x22, 0xF1, 0x86), expected_response=('62', 'F1', '86', '03'))\n    yield test.send_uds_request(title=\"Reject ECU Hard Reset in Forward\", request=(0x11, 0x01), expected_response=('7F', '11', '22'))\n    yield test.send_uds_request(title=\"Verify session remains Extended in Forward\", request=(0x22, 0xF1, 0x86), expected_response=('62', 'F1', '86', '03'))\n    yield test.operator_checkpoint(title=\"Set and verify Reverse drive mode\")\n    yield test.send_uds_request(title=\"Enter Extended Session again\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Verify active session in Reverse\", request=(0x22, 0xF1, 0x86), expected_response=('62', 'F1', '86', '03'))\n    yield test.send_uds_request(title=\"Reject ECU Hard Reset in Reverse\", request=(0x11, 0x01), expected_response=('7F', '11', '22'))\n    yield test.send_uds_request(title=\"Verify session remains Extended in Reverse\", request=(0x22, 0xF1, 0x86), expected_response=('62', 'F1', '86', '03'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Failed",
+  "detail": "UDS response differs from the expected bytes.",
+  "started_at": "2026-12-12T18:15:08.847473+00:00",
+  "finished_at": "2026-12-12T18:15:20.498494+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Set and verify Forward drive mode",
+      "action": "operator",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:15:08.847473+00:00",
+      "finished_at": "2026-12-12T18:15:20.332597+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Operator confirmed completion."
+    },
+    {
+      "number": 2,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:15:20.332597+00:00",
+      "finished_at": "2026-12-12T18:15:20.398309+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Verify active session in Forward",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:15:20.398309+00:00",
+      "finished_at": "2026-12-12T18:15:20.449025+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Reject ECU Hard Reset in Forward",
+      "action": "uds",
+      "status": "Failed",
+      "started_at": "2026-12-12T18:15:20.449025+00:00",
+      "finished_at": "2026-12-12T18:15:20.498494+00:00",
+      "request": "11 01",
+      "expected": "7F 11 22",
+      "actual": "51 01",
+      "detail": "UDS response differs from the expected bytes."
+    }
+  ]
+}

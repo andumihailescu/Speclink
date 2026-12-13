@@ -1,0 +1,104 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-004",
+      "revision": 18,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF151_ReadOnly_NRC31",
+      "requirements": [
+        "9",
+        "164"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$2E $F1 $51 $01 $00 $01 $2A $1A\n3. Send a physically addressed UDS request:\n\n$10 $03\n4. Send a physically addressed UDS request:\n\n$2E $F1 $51 $01 $00 $01 $2A $1A",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $2E $31\n3. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n4. Expect negative response:\n\n$7F $2E $31",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a five-byte write to read-only F151",
+          "request": "2E F1 51 01 00 01 2A 1A",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a five-byte write to read-only F151",
+          "request": "2E F1 51 01 00 01 2A 1A",
+          "expected": "7F 2E 31"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Failed",
+  "detail": "No matching DCM120 response before timeout.",
+  "started_at": "2026-12-12T13:58:32.497905+00:00",
+  "finished_at": "2026-12-12T13:58:33.617011+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T13:58:32.497905+00:00",
+      "finished_at": "2026-12-12T13:58:32.532112+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject a five-byte write to read-only F151",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T13:58:32.532112+00:00",
+      "finished_at": "2026-12-12T13:58:32.582084+00:00",
+      "request": "2E F1 51 01 00 01 2A 1A",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Failed",
+      "started_at": "2026-12-12T13:58:32.582084+00:00",
+      "finished_at": "2026-12-12T13:58:33.617011+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": null,
+      "detail": "No matching DCM120 response before timeout."
+    }
+  ]
+}

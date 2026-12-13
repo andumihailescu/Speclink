@@ -1,0 +1,121 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-005",
+      "revision": 18,
+      "title": "SWRT_SENS_DIAG_SID22_DIDF186_ActiveSession_PositiveResponse",
+      "requirements": [
+        "16",
+        "37",
+        "39",
+        "41",
+        "42",
+        "44",
+        "158"
+      ],
+      "preconditions": "Use the selected ECU on an isolated diagnostic bench with physical ISO-TP addressing. Keep periodic TesterPresent and other testers off. Start at the locked security level and send no SecurityAccess requests.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$22 $F1 $86\n3. Send a physically addressed UDS request:\n\n$10 $03\n4. Send a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect positive response:\n\n$62 $F1 $86 $01\n3. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n4. Expect positive response:\n\n$62 $F1 $86 $03",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 01",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 01"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session 03",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T13:59:13.401862+00:00",
+  "finished_at": "2026-12-12T13:59:13.603896+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T13:59:13.401862+00:00",
+      "finished_at": "2026-12-12T13:59:13.429641+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Verify active session 01",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T13:59:13.429641+00:00",
+      "finished_at": "2026-12-12T13:59:13.498910+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 01",
+      "actual": "62 F1 86 01",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T13:59:13.498910+00:00",
+      "finished_at": "2026-12-12T13:59:13.553605+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Verify active session 03",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T13:59:13.553605+00:00",
+      "finished_at": "2026-12-12T13:59:13.603896+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

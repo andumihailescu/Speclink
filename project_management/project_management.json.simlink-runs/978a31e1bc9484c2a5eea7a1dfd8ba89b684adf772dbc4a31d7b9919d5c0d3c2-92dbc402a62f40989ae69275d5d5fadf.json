@@ -1,0 +1,333 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-014",
+      "revision": 20,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_InvalidVINCharacters_NRC31",
+      "requirements": [
+        "30",
+        "69"
+      ],
+      "preconditions": "Use the selected ECU on an isolated diagnostic bench with physical ISO-TP addressing. Keep periodic TesterPresent and other testers off. A VIN must already be readable on the selected ECU. The test can start with any stored VIN. For DCM120, confirm settled Neutral and an idle ESC button sequence before issuing the F190 writes.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$22 $F1 $90\n3. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $49\n4. Send a physically addressed UDS request:\n\n$22 $F1 $90\n5. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $4F\n6. Send a physically addressed UDS request:\n\n$22 $F1 $90\n7. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $51\n8. Send a physically addressed UDS request:\n\n$22 $F1 $90\n9. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $61\n10. Send a physically addressed UDS request:\n\n$22 $F1 $90\n11. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $20\n12. Send a physically addressed UDS request:\n\n$22 $F1 $90\n13. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $FF\n14. Send a physically addressed UDS request:\n\n$22 $F1 $90\n15. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $00\n16. Send a physically addressed UDS request:\n\n$22 $F1 $90",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect exactly 20 UDS bytes beginning with 62 F1 90. Save the 17 data bytes as the baseline VIN for this run.\n3. Expect negative response:\n\n$7F $2E $31\n4. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.\n5. Expect negative response:\n\n$7F $2E $31\n6. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.\n7. Expect negative response:\n\n$7F $2E $31\n8. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.\n9. Expect negative response:\n\n$7F $2E $31\n10. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.\n11. Expect negative response:\n\n$7F $2E $31\n12. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.\n13. Expect negative response:\n\n$7F $2E $31\n14. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.\n15. Expect negative response:\n\n$7F $2E $31\n16. Expect exactly 20 UDS bytes beginning with 62 F1 90. The 17 data bytes match the baseline VIN captured earlier in this run.",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Capture the current VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $capture_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte 49",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 49",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte 4F",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 4F",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte 51",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 51",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte 61",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 61",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte 20",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 20",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte FF",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 FF",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        },
+        {
+          "action": "uds",
+          "title": "Reject VIN ending in byte 00",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 00",
+          "expected": "7F 2E 31"
+        },
+        {
+          "action": "uds",
+          "title": "Verify the VIN matches the captured baseline",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 $stored_vin"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-014\"\nCASE_REVISION = 20\nPROJECT_VARIANTS = [\"DCM120\", \"SCM110\", \"LMCU100\", \"RXU01\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Enter Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Capture the current VIN\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$capture_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte 49\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x49), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte 4F\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x4F), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte 51\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x51), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte 61\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x61), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte 20\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x20), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte FF\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0xFF), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n    yield test.send_uds_request(title=\"Reject VIN ending in byte 00\", request=(0x2E, 0xF1, 0x90, 0x31, 0x4D, 0x38, 0x47, 0x44, 0x4D, 0x39, 0x41, 0x58, 0x4B, 0x50, 0x30, 0x34, 0x32, 0x37, 0x38, 0x00), expected_response=('7F', '2E', '31'))\n    yield test.send_uds_request(title=\"Verify the VIN matches the captured baseline\", request=(0x22, 0xF1, 0x90), expected_response=('62', 'F1', '90', '$stored_vin'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-13T09:53:55.034593+00:00",
+  "finished_at": "2026-12-13T09:53:56.001482+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.034593+00:00",
+      "finished_at": "2026-12-13T09:53:55.161357+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Capture the current VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.161357+00:00",
+      "finished_at": "2026-12-13T09:53:55.211121+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX $XX",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject VIN ending in byte 49",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.211121+00:00",
+      "finished_at": "2026-12-13T09:53:55.292036+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 49",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.292036+00:00",
+      "finished_at": "2026-12-13T09:53:55.342369+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Reject VIN ending in byte 4F",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.342369+00:00",
+      "finished_at": "2026-12-13T09:53:55.391312+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 4F",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 6,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.391312+00:00",
+      "finished_at": "2026-12-13T09:53:55.441139+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Reject VIN ending in byte 51",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.441139+00:00",
+      "finished_at": "2026-12-13T09:53:55.522902+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 51",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 8,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.522902+00:00",
+      "finished_at": "2026-12-13T09:53:55.572783+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 9,
+      "title": "Reject VIN ending in byte 61",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.572783+00:00",
+      "finished_at": "2026-12-13T09:53:55.621435+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 61",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 10,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.621435+00:00",
+      "finished_at": "2026-12-13T09:53:55.670960+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 11,
+      "title": "Reject VIN ending in byte 20",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.670960+00:00",
+      "finished_at": "2026-12-13T09:53:55.721342+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 20",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 12,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.721342+00:00",
+      "finished_at": "2026-12-13T09:53:55.771051+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 13,
+      "title": "Reject VIN ending in byte FF",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.771051+00:00",
+      "finished_at": "2026-12-13T09:53:55.806327+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 FF",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 14,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.806327+00:00",
+      "finished_at": "2026-12-13T09:53:55.902376+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 15,
+      "title": "Reject VIN ending in byte 00",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.902376+00:00",
+      "finished_at": "2026-12-13T09:53:55.951991+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 00",
+      "expected": "7F 2E 31",
+      "actual": "7F 2E 31",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 16,
+      "title": "Verify the VIN matches the captured baseline",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:53:55.951991+00:00",
+      "finished_at": "2026-12-13T09:53:56.001482+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

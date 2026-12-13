@@ -1,0 +1,56 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-037",
+      "revision": 13,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_NonNeutralDrive_NRC22",
+      "requirements": [
+        "136"
+      ],
+      "preconditions": "Run the local DCM120 host-test suite. appVinInhibitChecks uses production App and UDS logic with modeled CAN and flash. No ECU is connected.",
+      "steps": "1. Enter Extended Session once.\n\nSend a physically addressed UDS request:\n\n$10 $03\n2. Select Forward with App::setDriveMode and check App::driveMode.\n3. Snapshot the flash erase and program counters before the Forward request.\n4. In Forward, send the 17-byte ASCII VIN 1M8GDM9AXKP042788 as a WriteDataByIdentifier request for F190 over the modeled physical ISO-TP path.\n\nSend a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n5. Check applied mode and compare the flash counters with the Forward baseline.\n6. Select Reverse with App::setDriveMode and check App::driveMode.\n7. Snapshot the flash erase and program counters before the Reverse request.\n8. In Reverse, send the 17-byte ASCII VIN 1M8GDM9AXKP042788 as a WriteDataByIdentifier request for F190 over the modeled physical ISO-TP path.\n\nSend a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n9. Check applied mode and compare the flash counters with the Reverse baseline.",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. The applied mode is Forward.\n3. Both baseline counter values are available for comparison.\n4. Expect negative response:\n\n$7F $2E $22\n\nThe fixture receives a new response for this request.\n5. The mode remains Forward. Both counter deltas are zero.\n6. The applied mode is Reverse.\n7. Both baseline counter values are available for comparison.\n8. Expect negative response:\n\n$7F $2E $22\n\nThe fixture receives a new response for this request.\n9. The mode remains Reverse. Both counter deltas are zero.",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "native",
+          "title": "Run the DCM120 host suite and retain the uds_review_native result for appVinInhibitChecks."
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:07:55.621744+00:00",
+  "finished_at": "2026-12-12T14:08:50.075231+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Run the DCM120 host suite and retain the uds_review_native result for appVinInhibitChecks.",
+      "action": "native",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:07:55.621744+00:00",
+      "finished_at": "2026-12-12T14:08:50.075231+00:00",
+      "request": null,
+      "expected": null,
+      "actual": "Native runner exit code 0",
+      "detail": "Native results: D:\\01_Projects\\TT02ULTRA\\build\\communication-native\\DCM120-q5blee3a\\results.log"
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-079",
+      "revision": 13,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetOutsideExtendedSession_NRC7F",
+      "requirements": [
+        "167"
+      ],
+      "preconditions": "Use DCM120 through Simlink. Establish Default Session before sending either Hard Reset request.",
+      "steps": "1. Enter Default Session.\n\nSend a physically addressed UDS request:\n\n$10 $01\n2. Send 11 01 in Default Session.\n\nSend a physically addressed UDS request:\n\n$11 $01\n3. Send 11 81 in Default Session.\n\nSend a physically addressed UDS request:\n\n$11 $81",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $11 $7F\n3. Expect negative response:\n\n$7F $11 $7F",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject 11 01 in Default Session",
+          "request": "11 01",
+          "expected": "7F 11 7F"
+        },
+        {
+          "action": "uds",
+          "title": "Reject 11 81 in Default Session",
+          "request": "11 81",
+          "expected": "7F 11 7F"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-079\"\nCASE_REVISION = 13\nPROJECT_VARIANTS = [\"DCM120\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Enter Default Session\", request=(0x10, 0x01), expected_response=('50', '01', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Reject 11 01 in Default Session\", request=(0x11, 0x01), expected_response=('7F', '11', '7F'))\n    yield test.send_uds_request(title=\"Reject 11 81 in Default Session\", request=(0x11, 0x81), expected_response=('7F', '11', '7F'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T18:15:46.689254+00:00",
+  "finished_at": "2026-12-12T18:15:46.819291+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:15:46.689254+00:00",
+      "finished_at": "2026-12-12T18:15:46.719913+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject 11 01 in Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:15:46.719913+00:00",
+      "finished_at": "2026-12-12T18:15:46.769245+00:00",
+      "request": "11 01",
+      "expected": "7F 11 7F",
+      "actual": "7F 11 7F",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject 11 81 in Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:15:46.769245+00:00",
+      "finished_at": "2026-12-12T18:15:46.819291+00:00",
+      "request": "11 81",
+      "expected": "7F 11 7F",
+      "actual": "7F 11 7F",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

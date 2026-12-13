@@ -1,0 +1,56 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-079",
+      "revision": 9,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetOutsideExtendedSession_NRC7F",
+      "requirements": [
+        "167"
+      ],
+      "preconditions": "Run the DCM120 host suite. hardResetDefaultSessionChecks starts from a fresh fixture with reset authorization otherwise permitted. Send no reset request until Default Session (0x01) has been established and verified.",
+      "steps": "1. Transition to Default Session and verify the session before sending any reset request.\n\nSend a physically addressed UDS request:\n\n$10 $01\n2. Send the first request in startup Default Session.\n\nSend a physically addressed UDS request:\n\n$11 $01\n3. Send the suppressed form in the same Default Session.\n\nSend a physically addressed UDS request:\n\n$11 $81",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n\nThe active session is Default (0x01), reset authorization is otherwise permitted, and both reset flags are clear.\n2. Expect negative response:\n\n$7F $11 $7F\n\nThe fixture receives exactly one fresh response. Session remains Default and the reset-pending and reset-ready flags are clear.\n3. Expect negative response:\n\n$7F $11 $7F\n\nThe fixture receives exactly one fresh negative response. Session remains Default and both reset flags are clear.",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "native",
+          "title": "Run hardResetDefaultSessionChecks: explicitly transition to Default Session, verify the session, then check both hard-reset requests."
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:12:53.582162+00:00",
+  "finished_at": "2026-12-12T14:13:50.660813+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Run hardResetDefaultSessionChecks: explicitly transition to Default Session, verify the session, then check both hard-reset requests.",
+      "action": "native",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:12:53.582162+00:00",
+      "finished_at": "2026-12-12T14:13:50.660813+00:00",
+      "request": null,
+      "expected": null,
+      "actual": "Native runner exit code 0",
+      "detail": "Native results: D:\\01_Projects\\TT02ULTRA\\build\\communication-native\\DCM120-dl5ja_wn\\results.log"
+    }
+  ]
+}

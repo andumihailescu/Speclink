@@ -13,6 +13,8 @@ ASSETS = Path(__file__).with_name("assets")
 APP_ICON = ASSETS / "speclink.ico"
 ACCENT = "#76ABAE"
 BUTTON_SIZE = 16
+
+
 TEST_RESULT_COLORS = {
     "Pass": "#75F18A",
     "Fail": "#FF616E",

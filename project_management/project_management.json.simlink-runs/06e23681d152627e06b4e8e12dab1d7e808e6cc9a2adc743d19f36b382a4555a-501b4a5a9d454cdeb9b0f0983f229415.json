@@ -1,0 +1,116 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "requirements": [
+        "119"
+      ],
+      "preconditions": "Use the selected ECU on an isolated diagnostic bench. Disable periodic TesterPresent and other testers.",
+      "id": "TC-033",
+      "title": "SWRT_SENS_DIAG_SID3E_NormalTesterPresent_PositiveResponse",
+      "revision": 10,
+      "steps": "1. Select Default Session.\n\nSend a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$3E $00\n3. Select Extended Session.\n\nSend a physically addressed UDS request:\n\n$10 $03\n4. Send a physically addressed UDS request:\n\n$3E $00",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect positive response:\n\n$7E $00\n3. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n4. Expect positive response:\n\n$7E $00",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Setup: select Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Check 3E 00 in Default Session",
+          "request": "3E 00",
+          "expected": "7E 00"
+        },
+        {
+          "action": "uds",
+          "title": "Setup: select Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Check 3E 00 in Extended Session",
+          "request": "3E 00",
+          "expected": "7E 00"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-033\"\nCASE_REVISION = 10\nPROJECT_VARIANTS = [\"DCM120\", \"SCM110\", \"LMCU100\", \"RXU01\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Setup: select Default Session\", request=(0x10, 0x01), expected_response=('50', '01', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Check 3E 00 in Default Session\", request=(0x3E, 0x00), expected_response=('7E', '00'))\n    yield test.send_uds_request(title=\"Setup: select Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Check 3E 00 in Extended Session\", request=(0x3E, 0x00), expected_response=('7E', '00'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T18:12:38.645063+00:00",
+  "finished_at": "2026-12-12T18:12:38.921748+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Setup: select Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:12:38.645063+00:00",
+      "finished_at": "2026-12-12T18:12:38.772975+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Check 3E 00 in Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:12:38.772975+00:00",
+      "finished_at": "2026-12-12T18:12:38.822361+00:00",
+      "request": "3E 00",
+      "expected": "7E 00",
+      "actual": "7E 00",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Setup: select Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:12:38.822361+00:00",
+      "finished_at": "2026-12-12T18:12:38.872319+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Check 3E 00 in Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T18:12:38.872319+00:00",
+      "finished_at": "2026-12-12T18:12:38.921748+00:00",
+      "request": "3E 00",
+      "expected": "7E 00",
+      "actual": "7E 00",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

@@ -1,0 +1,225 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-003",
+      "revision": 24,
+      "title": "SWRT_SENS_DIAG_SID22_DIDF151_IncorrectLength_NRC13",
+      "requirements": [
+        "8",
+        "160"
+      ],
+      "preconditions": "Use the selected ECU on an isolated diagnostic bench with physical ISO-TP addressing. Keep periodic TesterPresent and other testers off.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$22\n3. Send a physically addressed UDS request:\n\n$22 $F1\n4. Send a physically addressed UDS request:\n\n$22 $F1 $51 $00\n5. Send a physically addressed UDS request:\n\n$22 $F1 $51 $F1 $86\n6. Send a physically addressed UDS request:\n\n$10 $03\n7. Send a physically addressed UDS request:\n\n$22\n8. Send a physically addressed UDS request:\n\n$22 $F1\n9. Send a physically addressed UDS request:\n\n$22 $F1 $51 $00\n10. Send a physically addressed UDS request:\n\n$22 $F1 $51 $F1 $86",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $22 $13\n3. Expect negative response:\n\n$7F $22 $13\n4. Expect negative response:\n\n$7F $22 $13\n5. Expect negative response:\n\n$7F $22 $13\n6. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n7. Expect negative response:\n\n$7F $22 $13\n8. Expect negative response:\n\n$7F $22 $13\n9. Expect negative response:\n\n$7F $22 $13\n10. Expect negative response:\n\n$7F $22 $13",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a read request with no DID",
+          "request": "22",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a truncated DID",
+          "request": "22 F1",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject an extra request byte",
+          "request": "22 F1 51 00",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a second complete DID against the TT-02 one-DID limit",
+          "request": "22 F1 51 F1 86",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a read request with no DID",
+          "request": "22",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a truncated DID",
+          "request": "22 F1",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject an extra request byte",
+          "request": "22 F1 51 00",
+          "expected": "7F 22 13"
+        },
+        {
+          "action": "uds",
+          "title": "Reject a second complete DID against the TT-02 one-DID limit",
+          "request": "22 F1 51 F1 86",
+          "expected": "7F 22 13"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-003\"\nCASE_REVISION = 24\nPROJECT_VARIANTS = [\"DCM120\", \"SCM110\", \"LMCU100\", \"RXU01\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Enter Default Session\", request=(0x10, 0x01), expected_response=('50', '01', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Reject a read request with no DID\", request=(0x22,), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Reject a truncated DID\", request=(0x22, 0xF1), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Reject an extra request byte\", request=(0x22, 0xF1, 0x51, 0x00), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Reject a second complete DID against the TT-02 one-DID limit\", request=(0x22, 0xF1, 0x51, 0xF1, 0x86), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Enter Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Reject a read request with no DID\", request=(0x22,), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Reject a truncated DID\", request=(0x22, 0xF1), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Reject an extra request byte\", request=(0x22, 0xF1, 0x51, 0x00), expected_response=('7F', '22', '13'))\n    yield test.send_uds_request(title=\"Reject a second complete DID against the TT-02 one-DID limit\", request=(0x22, 0xF1, 0x51, 0xF1, 0x86), expected_response=('7F', '22', '13'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-13T09:52:56.735623+00:00",
+  "finished_at": "2026-12-13T09:52:57.347758+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:56.735623+00:00",
+      "finished_at": "2026-12-13T09:52:56.894040+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Reject a read request with no DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:56.894040+00:00",
+      "finished_at": "2026-12-13T09:52:56.914305+00:00",
+      "request": "22",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Reject a truncated DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:56.914305+00:00",
+      "finished_at": "2026-12-13T09:52:56.964606+00:00",
+      "request": "22 F1",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Reject an extra request byte",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:56.964606+00:00",
+      "finished_at": "2026-12-13T09:52:57.014566+00:00",
+      "request": "22 F1 51 00",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Reject a second complete DID against the TT-02 one-DID limit",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:57.014566+00:00",
+      "finished_at": "2026-12-13T09:52:57.065521+00:00",
+      "request": "22 F1 51 F1 86",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 6,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:57.065521+00:00",
+      "finished_at": "2026-12-13T09:52:57.146471+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 7,
+      "title": "Reject a read request with no DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:57.146471+00:00",
+      "finished_at": "2026-12-13T09:52:57.196318+00:00",
+      "request": "22",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 8,
+      "title": "Reject a truncated DID",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:57.196318+00:00",
+      "finished_at": "2026-12-13T09:52:57.248342+00:00",
+      "request": "22 F1",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 9,
+      "title": "Reject an extra request byte",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:57.248342+00:00",
+      "finished_at": "2026-12-13T09:52:57.297714+00:00",
+      "request": "22 F1 51 00",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 10,
+      "title": "Reject a second complete DID against the TT-02 one-DID limit",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-13T09:52:57.297714+00:00",
+      "finished_at": "2026-12-13T09:52:57.347758+00:00",
+      "request": "22 F1 51 F1 86",
+      "expected": "7F 22 13",
+      "actual": "7F 22 13",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

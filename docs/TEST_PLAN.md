@@ -1,5 +1,17 @@
 # SpecLink software acceptance — 2026-11-22
 
+## Requirements and written procedures ? 2026-12-12
+
+The offscreen SpecLink suite passed 81 tests. It verifies editing and ordering
+the written procedure, requirement links, case scope, saved revisions and
+formal review. The live catalog retains 57 cases and 258 written steps.
+Older projects and historical records remain readable. The current editor
+contains the specification and its review records. Simlink's script inventory
+and execution evidence are covered by its own software tests.
+
+The following entries describe earlier releases and their historical
+execution results.
+
 ## Test list and case details
 
 The offscreen suite passed 41 tests. The GUI checks open a case with one click,
@@ -158,20 +170,52 @@ and [LMCU100 results](../../build/uds-profile-2026-11-29/LMCU100/results.log).
 
 ## Communication requirement coverage (2026-12-05)
 
+Test cases must cover complete scenarios, not only diagnostic request
+sequences. Written procedures may include signal or drive-mode changes, bench
+setup, relay and power states, timing, reboot/reset setup, instrumentation,
+manual observations and postconditions. Simlink automation mirrors executable
+UDS, wait and operator-checkpoint steps; it does not require native host-test
+steps or a separately uploaded CAN trace.
+
+Executable exports use the exact test case title as the filename stem, for
+example `SWRT_SENS_DIAG_SID10_SupportedSessions_PositiveResponse.py`.
+The historical implementation parsed script metadata and `run(test)` calls;
+legacy `.simlink-test.json` imports remain supported for existing exports.
+
 The [working project](../project_management/project_management.json) links
 all 28 active Communication requirements and 53 requirement/project pairs to
 13 cases with executable steps. TC-019 through TC-027 cover CAN admission and
 interrupts, transport v2, the RXU01 radio gateway, and control axes. TC-015
-and TC-017 now execute native checks as part of their existing procedures.
+and TC-017 previously included native checks in their procedures.
 Requirement 83 describes framed priority and the STOP request-ACK gate.
 
-The native step runs the selected DCM120 or RXU01 host suite, captures its
-exit code, and adds a local log path to the Simlink evidence. Use a virtual CAN
-connection for host-only cases. Native tests exercise the real production
-logic with simulated interfaces. TC-019 and TC-027 retain physical observation
-checkpoints, TC-017 retains the physical reboot and timing checks, and TC-022
-retains an operator source review of RXU01's absolute timeout. Bench checks
-remain pending.
+Historical verification below used native host-test steps in Simlink. Native
+steps are no longer accepted by the current test-automation schema; those
+results are historical and do not describe the current execution path.
+TC-019, TC-027 and TC-017 retain their physical/manual observations in written
+procedures, and TC-022 retains its operator source review. Bench checks remain
+pending.
+
+## Executable Python procedures — 2026-12-12
+
+The prior Simlink loader parsed `run(test)` calls into metadata instead of
+executing the procedure. Simlink now executes the restricted procedure and
+consumes its allow-listed UDS, wait and operator-checkpoint operations through
+the CAN test runner. The source is not unrestricted Python: imports and
+unsupported statements are rejected, and the runner still enforces approval,
+transmission ownership, expected-response matching and operator confirmation.
+Legacy JSON import remains supported. The focused Simlink automation suite
+passed 19 tests, including actual virtual-CAN execution of the generated
+procedure and rejection of imports. No physical CAN or hardware test was run.
+
+## Physical title-named script folders — 2026-12-12
+
+The 57 title-named Python scripts are stored under
+`test_scripts/<component>/<DID-or-SID>/`; Diagnostic cases without a linked
+DID use their SID, while Communication cases without a DID remain under
+`No linked DID`. SpecLink's default export path follows the same mapping.
+SHA-256 checks confirmed the moves preserved every file's contents. The full
+90-test SpecLink suite and 19-test Simlink automation suite passed.
 
 SpecLink passed 66 tests and the focused Simlink automation suite passed 11.
 Simlink ran both ECU native suites through exported cases on virtual CAN.
@@ -316,8 +360,8 @@ displayed for obsolete requirements and excluded from active requirement backlin
 | --- | --- |
 | 158, read response format | TC-005 |
 | 159, unsupported read DID | TC-044 |
-| 160, invalid read length | TC-003 and TC-045 |
-| 161, write response format | TC-012 |
+| 160, invalid read length | TC-003 |
+| 161, write response format | TC-046 |
 | 162, unsupported write DID | TC-047 |
 | 163, missing write data | TC-013 |
 | 164, read-only DID write | TC-004 and TC-008 |

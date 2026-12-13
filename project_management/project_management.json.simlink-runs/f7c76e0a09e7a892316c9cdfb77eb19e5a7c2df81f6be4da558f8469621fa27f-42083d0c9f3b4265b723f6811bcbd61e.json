@@ -1,0 +1,77 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-055",
+      "revision": 14,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetFromExtendedSuppressed_NoPositiveResponse",
+      "requirements": [
+        "148"
+      ],
+      "preconditions": "Use DCM120 through Simlink with propulsion disconnected and the ECU in an authorized settled Neutral state.",
+      "steps": "1. Enter Extended Session.\n\nSend a physically addressed UDS request:\n\n$10 $03\n2. Verify active session.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n3. Send ECU Hard Reset.\n\nSend a physically addressed UDS request:\n\n$11 $81\n4. Read F186 after the reset result.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$62 $F1 $86 $03\n3. Expect no response.\n4. Expect positive response:\n\n$62 $F1 $86 01",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify active session",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "uds",
+          "title": "Send ECU Hard Reset",
+          "request": "11 81",
+          "expected": "No response"
+        },
+        {
+          "action": "uds",
+          "title": "Read F186 after reset",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 01"
+        }
+      ]
+    },
+    "state": "Approved",
+    "source_code": "\"\"\"Simlink test procedure for the associated SpecLink case.\"\"\"\n\nCASE_ID = \"TC-055\"\nCASE_REVISION = 14\nPROJECT_VARIANTS = [\"DCM120\"]\n\n\ndef run(test):\n    yield test.send_uds_request(title=\"Enter Extended Session\", request=(0x10, 0x03), expected_response=('50', '03', '00', '32', '01', 'F4'))\n    yield test.send_uds_request(title=\"Verify active session\", request=(0x22, 0xF1, 0x86), expected_response=('62', 'F1', '86', '03'))\n    yield test.send_uds_request(title=\"Send ECU Hard Reset\", request=(0x11, 0x81), expected_response=('No', 'response'))\n    yield test.send_uds_request(title=\"Read F186 after reset\", request=(0x22, 0xF1, 0x86), expected_response=('62', 'F1', '86', '01'))\n"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Failed",
+  "detail": "No matching DCM120 response before timeout.",
+  "started_at": "2026-12-12T18:14:16.951716+00:00",
+  "finished_at": "2026-12-12T18:14:18.002665+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Extended Session",
+      "action": "uds",
+      "status": "Failed",
+      "started_at": "2026-12-12T18:14:16.951716+00:00",
+      "finished_at": "2026-12-12T18:14:18.002665+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": null,
+      "detail": "No matching DCM120 response before timeout."
+    }
+  ]
+}

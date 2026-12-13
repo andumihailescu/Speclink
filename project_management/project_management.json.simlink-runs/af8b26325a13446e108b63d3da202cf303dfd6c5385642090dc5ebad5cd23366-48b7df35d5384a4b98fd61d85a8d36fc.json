@@ -1,0 +1,81 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-001",
+      "revision": 13,
+      "title": "SWRT_SENS_DIAG_SID22_DIDF151_UnsupportedSession_NRC31",
+      "requirements": [
+        "4"
+      ],
+      "preconditions": "Use the selected ECU on an isolated bench. Establish Default Session (0x01).",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $01\n2. Send a physically addressed UDS request:\n\n$22 $F1 $51",
+      "expected": "1. Expect positive response:\n\n$50 $01 $00 $32 $01 $F4\n2. Expect negative response:\n\n$7F $22 $31",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Enter Default Session",
+          "request": "10 01",
+          "expected": "50 01 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Verify F151 is unavailable in Default Session",
+          "request": "22 F1 51",
+          "expected": "7F 22 31"
+        }
+      ],
+      "automation_script": "\"\"\"SpecLink executable test script.\"\"\"\n\nPROJECT = \"DCM120\"\nPROJECT_VARIANTS = [\"DCM120\", \"SCM110\", \"LMCU100\", \"RXU01\"]\nCATALOG = \"tt02-diagnostics r4\"\nSTATE = \"Approved\"\nCASE = {\n    \"id\": \"TC-001\",\n    \"revision\": 13,\n    \"title\": \"SWRT_SENS_DIAG_SID22_DIDF151_UnsupportedSession_NRC31\",\n    \"description\": \"Test subject: F151 software version read in Default Session\\nPurpose: Verify that the ECU rejects a read of software version DID F151 in Default Session with NRC 0x31.\",\n    \"requirements\": [\n        \"4\"\n    ],\n    \"preconditions\": \"Use the selected ECU on an isolated bench. Establish Default Session (0x01).\",\n    \"steps\": \"1. Send a physically addressed UDS request:\\n\\n$10 $01\\n2. Send a physically addressed UDS request:\\n\\n$22 $F1 $51\",\n    \"expected\": \"1. Expect positive response:\\n\\n$50 $01 $00 $32 $01 $F4\\n2. Expect negative response:\\n\\n$7F $22 $31\",\n    \"project_variants\": [\n        \"DCM120\",\n        \"SCM110\",\n        \"LMCU100\",\n        \"RXU01\"\n    ],\n    \"runs\": [],\n    \"automation_steps\": [\n        {\n            \"action\": \"uds\",\n            \"title\": \"Enter Default Session\",\n            \"request\": \"10 01\",\n            \"expected\": \"50 01 00 32 01 F4\"\n        },\n        {\n            \"action\": \"uds\",\n            \"title\": \"Verify F151 is unavailable in Default Session\",\n            \"request\": \"22 F1 51\",\n            \"expected\": \"7F 22 31\"\n        }\n    ],\n    \"procedure_steps\": [\n        {\n            \"title\": \"Send a physically addressed UDS request:\\n\\n$10 $01\",\n            \"expected\": \"Expect positive response:\\n\\n$50 $01 $00 $32 $01 $F4\"\n        },\n        {\n            \"title\": \"Send a physically addressed UDS request:\\n\\n$22 $F1 $51\",\n            \"expected\": \"Expect negative response:\\n\\n$7F $22 $31\"\n        }\n    ],\n    \"state\": \"Approved\",\n    \"formal_reviews\": [\n        {\n            \"revision\": 13,\n            \"decisions\": {\n                \"owner\": \"Reviewed\",\n                \"embedded_engineer\": \"Reviewed\",\n                \"test_engineer\": \"Reviewed\"\n            },\n            \"comments\": []\n        }\n    ]\n}\n\ndef run(test):\n    test.uds(\"Enter Default Session\", \"10 01\", \"50 01 00 32 01 F4\")\n    test.uds(\"Verify F151 is unavailable in Default Session\", \"22 F1 51\", \"7F 22 31\")\n",
+      "automation_script_name": "SWRT_SENS_DIAG_SID22_DIDF151_UnsupportedSession_NRC31.py"
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T15:03:24.975444+00:00",
+  "finished_at": "2026-12-12T15:03:25.121858+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Enter Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T15:03:24.975444+00:00",
+      "finished_at": "2026-12-12T15:03:25.072114+00:00",
+      "request": "10 01",
+      "expected": "50 01 00 32 01 F4",
+      "actual": "50 01 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Verify F151 is unavailable in Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T15:03:25.072114+00:00",
+      "finished_at": "2026-12-12T15:03:25.121858+00:00",
+      "request": "22 F1 51",
+      "expected": "7F 22 31",
+      "actual": "7F 22 31",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

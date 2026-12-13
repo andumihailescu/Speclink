@@ -8,17 +8,16 @@ from unittest.mock import patch
 from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStyle, QStyleOptionButton, QStyleOptionViewItem, QTableWidget, QTextBrowser
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QStyle, QStyleOptionButton, QStyleOptionViewItem, QTableWidget, QTextBrowser
 
 from app.engineering import READY_FOR_REVIEW
 from app.engineering_gui import TestStepsEditor
 from app.gui import RequirementsWindow
-from app.icons import ACCENT, TEST_RESULT_COLORS
+from app.icons import ACCENT
 from app.model import WORKING_PROJECT_PATH, blank_did, blank_requirement, load_project
 from app.requirement_images import RequirementImagesDialog
 from app.requirement_review_gui import RequirementReviewDialog
 from project_fixture import diagnostic_workspace
-from test_automation import validate_script
 
 
 class GuiTests(unittest.TestCase):
@@ -456,24 +455,15 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(len(visible_rows(table)), 14)
         self.assertTrue(self.window.dirty)
 
-    def test_shared_cases_use_one_row_identity_and_scope_run_evidence(self):
+    def test_shared_cases_use_one_row_identity_and_filter_by_ecu(self):
         from PySide6.QtCore import QUrl
-        from app.engineering import case_snapshot
         from app.model import WORKING_PROJECT_PATH
         window = RequirementsWindow(WORKING_PROJECT_PATH)
         try:
             window.replace_project(window.project, None)
             workspace = window.engineering
             table = workspace.case_table
-            case = window.project["test_cases"][0]
-            snapshot = case_snapshot(case)
-            snapshot["project_variants"] = ["DCM120"]
-            case["runs"].extend([
-                {"verdict": "Pass", "build": "legacy DCM build", "specification": snapshot},
-                {"verdict": "Fail", "build": "SCM build", "project": "SCM110", "specification": snapshot},
-            ])
-            for project, verdict in (("DCM120", "Passed"), ("SCM110", "Failed"), ("LMCU", "Not executed"),
-                                     ("RXU01", "Not executed"), ("TXU01", "Not executed")):
+            for project in ("DCM120", "SCM110", "LMCU100", "RXU01", "TXU01"):
                 with self.subTest(project=project):
                     window.project_selector.setCurrentText(project)
                     workspace.refresh()
@@ -487,7 +477,6 @@ class GuiTests(unittest.TestCase):
                     if expected_ids:
                         self.assertIn("018", visible_ids)
                         self.assertEqual(table.item(visible[0], 0).text(), "001")
-                        self.assertEqual(table.item(visible[0], 6).toolTip(), verdict)
             window.project_selector.setCurrentText("RXU01")
             communication = window.communication
             communication.search.setText("Diagnostic addressing and transport")
@@ -500,146 +489,6 @@ class GuiTests(unittest.TestCase):
                              ["92", "96"])
         finally:
             window.close()
-
-    def test_requirement_links_and_case_icons_show_result_for_selected_ecu(self):
-        from app.engineering import case_snapshot
-
-        window = self.window
-        window.replace_project(load_project(WORKING_PROJECT_PATH), None)
-        workspace = window.engineering
-        case = next(case for case in window.project["test_cases"] if case["id"] == "TC-015")
-        for requirement_table in (window.table, window.communication.entries):
-            headings = [requirement_table.horizontalHeaderItem(i).text()
-                        for i in range(requirement_table.columnCount())]
-            self.assertNotIn("Last result", headings)
-        heading = self.row_index("10")
-        for column in range(window.table.columnCount() - 1):
-            self.assertEqual(window.table.item(heading, column).background().color().name(), "#3b4c54")
-        window.component_selector.setCurrentText("Communication")
-        workspace.open_cases(["TC-015"])
-
-        def result_icon():
-            return workspace.case_table.item(workspace.case_table.currentRow(), 6)
-
-        def requirement_link(requirement_id):
-            table = window.communication.entries
-            row = next(row for row in range(table.rowCount()) if table.item(row, 0).text() == requirement_id)
-            return table.cellWidget(row, 4).toHtml()
-
-        case["runs"].append({"project": "RXU01", "verdict": "Pass", "build": "RXU report",
-                             "timestamp": "2026-12-05", "actual": "Passed", "evidence": "RXU evidence",
-                             "catalog": "None", "specification": case_snapshot(case)})
-        workspace.refresh()
-        window.communication.refresh()
-        self.assertIn(f"color:{TEST_RESULT_COLORS[None].lower()}", requirement_link("92"))
-        self.assertEqual(result_icon().text(), "")
-        self.assertFalse(result_icon().icon().isNull())
-        self.assertEqual(result_icon().toolTip(), "Not executed")
-        self.assertEqual(workspace.case_table.columnWidth(6), 36)
-
-        def record(dialog):
-            dialog.findChild(QLineEdit).setText("DCM report")
-            dialog.findChild(QComboBox).setCurrentText("Inconclusive")
-            for box, value in zip(dialog.findChildren(QPlainTextEdit), ("Capture incomplete", "DCM evidence")):
-                box.setPlainText(value)
-            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
-            return dialog.result()
-
-        with patch.object(QDialog, "exec", record):
-            workspace.record_run()
-        for requirement_id in ("92", "96"):
-            self.assertIn(f"color:{TEST_RESULT_COLORS['Inconclusive'].lower()}", requirement_link(requirement_id))
-        self.assertEqual(result_icon().toolTip(), "Inconclusive")
-
-        window.project_selector.setCurrentText("RXU01")
-        self.assertIn(f"color:{TEST_RESULT_COLORS['Pass'].lower()}", requirement_link("92"))
-        self.assertEqual(result_icon().toolTip(), "Passed")
-
-    def test_completed_simlink_run_updates_open_project_without_editing_it(self):
-        from app.engineering import build_executable_test_script
-        from app.model import save_project
-        from test_automation.results import save_result
-
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "project.json"
-        project = diagnostic_workspace()
-        case = project["test_cases"][0]
-        case["state"] = "Approved"
-        case["project_variants"].append("SCM110")
-        case["automation_steps"] = [{"action": "operator", "title": "Confirm virtual fixture"}]
-        path.write_text(json.dumps(project), encoding="utf-8")
-        original = path.read_bytes()
-
-        window = self.window
-        window.replace_project(load_project(path), path)
-        workspace = window.engineering
-        workspace.open_cases([case["id"]])
-        table = workspace.case_table
-        self.assertEqual(table.item(0, 6).toolTip(), "Not executed")
-        started = "2026-12-06T09:00:00+00:00"
-        finished = "2026-12-06T09:00:01+00:00"
-        evidence = {
-            "format": "simlink-test-evidence", "schema_version": 1,
-            "script": build_executable_test_script(window.project, workspace.selected_case(), "DCM120"),
-            "environment": "Virtual GUI fixture", "parameters": {}, "verdict": "Passed",
-            "detail": "All test steps passed.", "started_at": started, "finished_at": finished,
-            "connection": {"interface": "virtual", "channel": "fixture", "bitrate": 500000},
-            "steps": [{"number": 1, "title": "Confirm virtual fixture", "action": "operator",
-                       "status": "Passed", "started_at": started, "finished_at": finished,
-                       "request": None, "expected": None, "actual": None,
-                       "detail": "Operator confirmed completion."}],
-        }
-        save_result(path, evidence)
-        for _ in range(100):
-            if table.item(0, 6).toolTip() == "Passed":
-                break
-            QTest.qWait(20)
-        self.assertEqual(table.item(0, 6).toolTip(), "Passed")
-        self.assertIn("Virtual GUI fixture", workspace.case_history.text())
-        requirement_link = window.table.cellWidget(self.row_index("1"), 4)
-        self.assertIn(f"color:{TEST_RESULT_COLORS['Pass'].lower()}", requirement_link.toHtml())
-        self.assertFalse(window.dirty)
-        self.assertEqual(path.read_bytes(), original)
-
-        window.project_selector.setCurrentText("SCM110")
-        self.assertEqual(table.item(0, 6).toolTip(), "Not executed")
-        window.project_selector.setCurrentText("DCM120")
-        self.assertEqual(table.item(0, 6).toolTip(), "Passed")
-
-        workspace.show_case_list()
-        table.item(0, 0).setCheckState(Qt.CheckState.Checked)
-
-        def move_to_in_work(dialog):
-            state = next(editor for editor in dialog.findChildren(QComboBox) if editor.findText("In Work") >= 0)
-            state.setCurrentText("In Work")
-            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
-            return dialog.result()
-
-        with patch.object(QDialog, "exec", move_to_in_work):
-            workspace.bulk_edit_button.click()
-        self.assertEqual(table.item(0, 2).text(), "In Work")
-        self.assertEqual(table.item(0, 6).toolTip(), "Passed on case r1 (current r2)")
-        self.assertEqual(table.item(0, 7).text(), "Virtual GUI fixture")
-        self.assertEqual(path.read_bytes(), original)
-        workspace.open_cases([case["id"]])
-        self.assertIn("Case r1", workspace.case_history.text())
-        self.assertTrue(window.save())
-        window.replace_project(load_project(path), path)
-        self.assertEqual(table.item(0, 6).toolTip(), "Passed on case r1 (current r2)")
-
-        revised = copy.deepcopy(window.project)
-        revised_case = revised["test_cases"][0]
-        revised_case["revision"] = 3
-        revised_case["expected"] = "Check the revised acceptance criterion."
-        save_project(path, revised, window.project)
-        window.replace_project(load_project(path), path)
-        workspace.open_cases([case["id"]])
-        self.assertEqual(table.item(0, 6).toolTip(), "Passed on case r1 (current r3)")
-        self.assertIn("Case r1", workspace.case_history.text())
-        self.assertIn("Virtual GUI fixture", workspace.case_history.text())
-        requirement_link = window.table.cellWidget(self.row_index("1"), 4)
-        self.assertIn(f"color:{TEST_RESULT_COLORS[None].lower()}", requirement_link.toHtml())
 
     def test_switching_component_keeps_tests_open_and_filters_by_case_component(self):
         window = self.window
@@ -658,11 +507,11 @@ class GuiTests(unittest.TestCase):
         window.component_selector.setCurrentText("Communication")
         self.assertIs(window.workspaces.currentWidget(), workspace.tests)
         self.assertIs(workspace.test_pages.currentWidget(), table)
-        self.assertEqual(visible_ids(), {"015", "019", "021", "022", "023", "027", "038"})
+        self.assertEqual(visible_ids(), {"015", "019", "022", "023", "027", "038", "083", "084", "085"})
         window.project_selector.setCurrentText("SCM110")
-        self.assertEqual(visible_ids(), {"028", "029"})
+        self.assertEqual(visible_ids(), {"028", "029", "088"})
         window.project_selector.setCurrentText("LMCU")
-        self.assertEqual(visible_ids(), {"028", "030"})
+        self.assertEqual(visible_ids(), {"028", "030", "089"})
         window.project_selector.setCurrentText("SCM110")
         window.component_selector.setCurrentText("Diagnostic")
         self.assertIs(window.workspaces.currentWidget(), workspace.tests)
@@ -1316,6 +1165,8 @@ class GuiTests(unittest.TestCase):
             self.assertTrue(window.communication.topics.isVisible())
             self.assertEqual(splitter.sizes()[0], final_width)
             window.catalog_toggle.setChecked(False)
+            window.engineering.case_table.setColumnWidth(1, 415)
+            window.engineering.case_table.setColumnWidth(7, 181)
             self.assertTrue(window.close())
             window.deleteLater()
 
@@ -1327,6 +1178,8 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(reopened.requirements_splitter.sizes()[0], final_width)
                 self.assertEqual(reopened.table.columnWidth(2), 640)
                 self.assertTrue(reopened.table.isColumnHidden(4))
+                self.assertEqual(reopened.engineering.case_table.columnWidth(1), 415)
+                self.assertEqual(reopened.engineering.case_table.columnWidth(7), 181)
                 reopened.diagnostic_requirements.setCurrentWidget(reopened.diagnostic_services)
                 self.qt.processEvents()
                 self.assertTrue(reopened.diagnostic_services.topics.isVisible())
@@ -1384,170 +1237,18 @@ class GuiTests(unittest.TestCase):
         choose_information(self.row_index("1"))
         self.assertEqual(self.window.active_did["requirements"][self.row_index("1")]["type"], "Information")
 
-    def test_linked_case_records_run_and_publishes_catalog(self):
-        engineering = self.window.engineering
-        link = self.window.table.cellWidget(self.row_index("5"), 4)
-        self.assertIn("002: " + self.window.project["test_cases"][1]["title"], link.toPlainText())
-        link.anchorClicked.emit(QUrl("speclink-test:/TC-002"))
-        self.assertIs(self.window.workspaces.currentWidget(), engineering.tests)
-        self.assertEqual(engineering.case_table.currentRow(), 1)
-        self.assertIn("No runs recorded.", engineering.case_history.text())
-
-        def record(dialog):
-            dialog.findChild(QLineEdit).setText("Synthetic fixture")
-            actual, evidence = dialog.findChildren(QPlainTextEdit)
-            actual.setPlainText("62 F1 51 00 01 00 2A 1A")
-            evidence.setPlainText("Virtual capture")
-            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
-            return dialog.result()
-
-        with patch.object(QDialog, "exec", record):
-            engineering.record_run()
-        run = self.window.project["test_cases"][1]["runs"][0]
-        self.assertEqual(run["specification"]["id"], "TC-002")
-        self.assertEqual(run["catalog"], "tt02-diagnostics r1")
-        self.assertEqual(run["project"], "DCM120")
-        self.assertIn("Virtual capture", engineering.case_history.text())
-        self.assertEqual(engineering.case_table.item(1, 6).toolTip(), "Blocked")
-        self.assertEqual(engineering.case_table.item(1, 7).text(), "Synthetic fixture")
-        blocked_link = self.window.table.cellWidget(self.row_index("5"), 4)
-        self.assertIn(f"color:{TEST_RESULT_COLORS['Blocked'].lower()}", blocked_link.toHtml())
-
-        with tempfile.TemporaryDirectory() as directory:
-            self.window.path = Path(directory) / "project.json"
-            exported = Path(directory) / "catalog.json"
-            with patch("app.engineering_gui.QFileDialog.getSaveFileName",
-                       return_value=(str(exported), "")):
-                engineering.publish()
-            self.assertEqual(json.loads(exported.read_text(encoding="utf-8")),
-                             self.window.project["catalog"])
-            self.assertEqual(load_project(self.window.path)["test_cases"][1]["runs"][0], run)
-
-    def test_case_editor_exports_ordered_steps_and_preserves_run_snapshot(self):
-        from app.engineering import case_snapshot
-
+    def test_publish_catalog_keeps_the_test_specification(self):
         engineering = self.window.engineering
         engineering.open_cases(["TC-002"])
-        updates = iter([
-            ("uds", "Read active session", ("22 f1 86", "62 f1 86 03")),
-            ("wait", "Let the session expire", 5200),
-            ("operator", "Confirm starting session", None),
-        ])
-
-        def edit_dialog(dialog):
-            ok = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
-            action, title, data = next(updates)
-            combo = dialog.findChild(QComboBox)
-            combo.setCurrentIndex(combo.findData(action))
-            fields = dialog.findChildren(QLineEdit)
-            fields[0].setText(title)
-            if action == "uds":
-                fields[1].setText(data[0])
-                fields[2].setText(data[1])
-            if action == "wait":
-                dialog.findChild(QSpinBox).setValue(data)
-            ok.click()
-            return dialog.result()
-
-        with patch.object(QDialog, "exec", edit_dialog):
-            engineering.add_other_step.click()
-            editor = engineering.case_step_editor
-            add = next(button for button in editor.findChildren(QPushButton) if button.text() == "Add step")
-            add.click()
-            add.click()
-            editor.up_button.click()
-            editor.up_button.click()
-        self.assertEqual(engineering.case_draft["revision"], 1)
-        self.assertNotIn("automation_steps", engineering.selected_case())
-        engineering.case_save_button.click()
-        case = engineering.selected_case()
-        self.assertEqual(case["revision"], 2)
-        self.assertEqual([step["action"] for step in case["automation_steps"]], ["operator", "uds", "wait"])
-        self.assertEqual(engineering.case_steps.item(1, 1).text(),
-                         "Send a physically addressed UDS request:\n\n$22 $F1 $86")
-        self.assertEqual(engineering.case_steps.item(1, 2).text(), "Expect positive response:\n\n$62 $F1 $86 $03")
-        self.assertEqual(engineering.case_table.item(1, 3).text(), "Semi-automated")
-
-        with patch("app.engineering_gui.notify_simlink") as notify, \
-                patch("app.engineering_gui.QFileDialog.getSaveFileName") as choose_path, \
-                patch.object(self.window, "show_error") as show_error:
-            engineering.open_in_simlink()
-            engineering.export_test_script()
-        notify.assert_not_called()
-        choose_path.assert_not_called()
-        self.assertEqual(show_error.call_count, 2)
-        self.assertIn("approve the test case", str(show_error.call_args.args[0]))
-
-        state = engineering.case_attribute_editors["state"]
-        for value in ("In Work", "Ready for review"):
-            state.setCurrentText(value)
-            state.activated.emit(state.currentIndex())
-            engineering.case_save_button.click()
-        for editor in engineering.case_review_editors.values():
-            editor.setCurrentText("Reviewed")
-            editor.activated.emit(editor.currentIndex())
-        engineering.case_save_button.click()
-        self.assertEqual(engineering.selected_case()["state"], "Ready for review")
-        with patch("app.engineering_gui.notify_simlink") as notify, patch.object(self.window, "show_error"):
-            engineering.open_in_simlink()
-        notify.assert_not_called()
-        state.setCurrentText("Approved")
-        state.activated.emit(state.currentIndex())
-        engineering.case_save_button.click()
-        case = engineering.selected_case()
-        project_directory = tempfile.TemporaryDirectory()
-        self.addCleanup(project_directory.cleanup)
-        self.window.path = Path(project_directory.name) / "project.json"
-        self.assertTrue(self.window.save())
-
-        with patch("app.engineering_gui.notify_simlink", side_effect=[False, True]) as notify, \
-                patch("app.engineering_gui.QProcess.startDetached", return_value=(True, 1234)) as launch, \
-                patch("app.engineering_gui.QFileDialog.getSaveFileName") as choose_path:
-            open_button = next(button for button in engineering.test_actions.findChildren(QPushButton)
-                               if button.text() == "Open in Simlink")
-            open_button.click()
-            QTest.qWait(350)
-        launch.assert_called_once()
-        choose_path.assert_not_called()
-        self.assertEqual(notify.call_count, 2)
-        self.assertEqual(notify.call_args_list[0], notify.call_args_list[1])
-        handed_off = notify.call_args.args[0]
-        self.assertIn("Opened 002 in Simlink", self.window.statusBar().currentMessage())
-
+        case = copy.deepcopy(engineering.selected_case())
         with tempfile.TemporaryDirectory() as directory:
-            exported = Path(directory) / "test.simlink-test.json"
-            with patch("app.engineering_gui.QFileDialog.getSaveFileName", return_value=(str(exported), "")):
-                engineering.export_test_script()
-            payload = validate_script(json.loads(exported.read_text(encoding="utf-8")))
-            self.assertEqual(payload, handed_off)
-            self.assertEqual(payload["state"], "Approved")
-            self.assertEqual(payload["case"]["id"], "TC-002")
-            self.assertEqual(payload["case"]["revision"], case["revision"])
-            self.assertEqual(payload["case"]["requirements"], ["5", "6"])
-            self.assertEqual(payload["case"]["automation_steps"], case["automation_steps"])
-
-            def record(dialog):
-                dialog.findChild(QLineEdit).setText("Virtual fixture")
-                actual, evidence = dialog.findChildren(QPlainTextEdit)
-                actual.setPlainText("Operator checkpoint pending")
-                evidence.setPlainText("Fixture note")
-                dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
-                return dialog.result()
-
-            with patch.object(QDialog, "exec", record):
-                engineering.record_run()
+            self.window.path = Path(directory) / "project.json"
             self.assertTrue(self.window.save())
-            updated = load_project(self.window.path)["test_cases"][1]
-            self.assertEqual(updated["automation_steps"], payload["case"]["automation_steps"])
-            self.assertEqual(updated["runs"][0]["specification"], case_snapshot(case))
-
-    def test_legacy_manual_case_cannot_export_an_empty_script(self):
-        self.window.engineering.open_cases(["TC-002"])
-        with patch("app.engineering_gui.QFileDialog.getSaveFileName") as choose_path, \
-                patch.object(self.window, "show_error") as show_error:
-            self.window.engineering.export_test_script()
-        choose_path.assert_not_called()
-        self.assertIn("add automated steps", str(show_error.call_args.args[0]))
+            exported = Path(directory) / "catalog.json"
+            with patch("app.engineering_gui.QFileDialog.getSaveFileName", return_value=(str(exported), "")):
+                engineering.publish()
+            self.assertEqual(json.loads(exported.read_text(encoding="utf-8")), self.window.project["catalog"])
+            self.assertEqual(load_project(self.window.path)["test_cases"][1], case)
 
     def test_case_list_opens_details_and_requirements_preserve_test_context(self):
         engineering = self.window.engineering
@@ -1599,11 +1300,6 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(back.text(), "")
         self.assertFalse(back.icon().isNull())
         self.assertLess(back.x(), engineering.case_id.x())
-        self.assertLess(engineering.case_title.x(), engineering.case_simlink_button.x())
-        record_run = next(button for button in engineering.case_page.findChildren(QPushButton)
-                          if button.text() == "Record run")
-        self.assertEqual(record_run.y(), engineering.case_simlink_button.y())
-        self.assertLessEqual(record_run.x() - engineering.case_simlink_button.geometry().right(), 16)
         self.assertFalse(any(button.text() == "Edit test case" for panel in (engineering.case_page, engineering.test_actions)
                              for button in panel.findChildren(QPushButton)))
         back.click()
@@ -1625,7 +1321,7 @@ class GuiTests(unittest.TestCase):
             return [sections.tabText(index) for index in range(sections.count()) if sections.isTabVisible(index)]
 
         self.assertEqual(tab_names(), ["Summary", "Linked requirements", "Preconditions", "Postconditions",
-                                       "Test steps", "Automated steps", "Formal review", "Execution history"])
+                                       "Test steps", "Formal review", "Execution record"])
         self.assertEqual(sections.currentIndex(), 0)
         self.assertTrue(engineering.case_attributes.isVisible())
         area = engineering.case_project_area
@@ -1656,7 +1352,7 @@ class GuiTests(unittest.TestCase):
         window.project["test_cases"][0]["description"] = "\n".join(f"Description line {i}" for i in range(50))
         engineering.refresh()
         self.qt.processEvents()
-        self.assertEqual(sections.tabText(sections.currentIndex()), "Execution history")
+        self.assertEqual(sections.tabText(sections.currentIndex()), "Execution record")
         self.assertGreater(engineering.case_description_scroll.height(), short_height)
         self.assertGreater(engineering.case_description_scroll.verticalScrollBar().maximum(), 0)
         area.showPopup()
@@ -1669,17 +1365,15 @@ class GuiTests(unittest.TestCase):
         self.assertTrue(state.view().viewport().rect().contains(option))
         QTest.mouseClick(state.view().viewport(), Qt.MouseButton.LeftButton, pos=option.center())
         self.assertEqual(engineering.case_draft["state"], "In Work")
-        self.assertEqual(sections.tabText(sections.currentIndex()), "Execution history")
+        self.assertEqual(sections.tabText(sections.currentIndex()), "Execution record")
         engineering.case_cancel_button.click()
 
         engineering.open_cases(["TC-054"])
         self.assertEqual(sections.currentIndex(), 0)
-        self.assertIn("Automated steps", tab_names())
+        self.assertNotIn("Automated steps", tab_names())
         self.assertTrue(engineering.case_description.isVisible())
 
     def test_summary_attribute_dropdowns_save_and_update_the_list(self):
-        from app.engineering import build_test_script
-
         window = self.window
         project = load_project(WORKING_PROJECT_PATH)
         project["test_cases"][0]["state"] = "New"
@@ -1690,12 +1384,11 @@ class GuiTests(unittest.TestCase):
         self.qt.processEvents()
         original = engineering.selected_case()
         editors = engineering.case_attribute_editors
-        self.assertEqual(editors["automation_classification"].currentText(), "Auto-detect (Automated)")
 
         self.assertEqual(editors["security_safety_relevance"].currentText(), "From category (Not relevant)")
         self.assertGreaterEqual(editors["security_safety_relevance"].findText("Not relevant"), 0)
         self.assertEqual(editors["security_safety_relevance"].findText("Neither"), -1)
-        edits = {"state": "In Work", "automation_classification": "Manual",
+        edits = {"state": "In Work",
                  "priority": "High", "category": "Safety", "security_safety_relevance": "Security"}
         for field, value in edits.items():
             editor = editors[field]
@@ -1712,69 +1405,15 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(updated["revision"], original["revision"] + 1)
         self.assertEqual(sections.tabText(sections.currentIndex()), "Summary")
         self.assertEqual([engineering.case_table.item(0, column).text() for column in range(2, 6)],
-                         ["In Work", "Manual", "High", "Safety"])
-        script = build_test_script(window.project, updated, window.selected_project)["case"]
-        self.assertEqual(script["automation_steps"], original["automation_steps"])
-        self.assertNotIn("automation_classification", script)
-        self.assertNotIn("security_safety_relevance", script)
+                         ["In Work", "Automated", "High", "Safety"])
+        self.assertEqual(updated["procedure_steps"], original["procedure_steps"])
+        self.assertNotIn("automation_steps", updated)
 
         with tempfile.TemporaryDirectory() as directory:
             window.path = Path(directory) / "project.json"
             self.assertTrue(window.save())
             saved = load_project(window.path)["test_cases"][0]
             self.assertEqual({field: saved[field] for field in edits}, edits)
-
-        automation = editors["automation_classification"]
-        automation.setCurrentIndex(0)
-        automation.activated.emit(0)
-        engineering.case_save_button.click()
-        self.assertNotIn("automation_classification", engineering.selected_case())
-        self.assertEqual(engineering.case_table.item(0, 3).text(), "Automated")
-
-    def test_checkboxes_select_steps_in_both_procedures_and_remove_a_group(self):
-        window = self.window
-        window.replace_project(load_project(WORKING_PROJECT_PATH), None)
-        engineering = window.engineering
-        case = window.project["test_cases"][0]
-        case["state"] = "In Work"
-        case["automation_steps"].append({"action": "wait", "title": "Wait", "duration_ms": 100})
-        engineering.open_cases(["TC-001"])
-
-        def check_step(editor, row):
-            table = editor.table
-            column = table.columnCount() - 1
-            self.assertEqual(table.horizontalHeader().visualIndex(column), 0)
-            item = table.item(row, column)
-            self.assertEqual(item.checkState(), Qt.CheckState.Unchecked)
-            option = QStyleOptionViewItem()
-            option.initFrom(table)
-            option.rect = table.visualItemRect(item)
-            option.features = QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
-            indicator = table.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, table)
-            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=indicator.center())
-            self.assertEqual(item.checkState(), Qt.CheckState.Checked)
-
-        sections = engineering.case_sections
-        sections.setCurrentIndex(engineering.case_steps_tab)
-        self.qt.processEvents()
-        written = engineering.case_step_editor
-        check_step(written, 0)
-        self.assertFalse(any(button.text() == "Edit step" for button in written.findChildren(QPushButton)))
-        sections.setCurrentIndex(engineering.case_secondary_tab)
-        self.qt.processEvents()
-        automated = engineering.case_secondary_editor
-        check_step(automated, 0)
-        check_step(automated, 2)
-        self.assertTrue(automated.up_button.isEnabled())
-        automated.up_button.click()
-        self.assertEqual(engineering.case_draft["automation_steps"],
-                         [case["automation_steps"][i] for i in (0, 2, 1)])
-        self.assertFalse(automated.up_button.isEnabled())
-        automated.remove_button.click()
-        self.assertEqual(engineering.case_draft["automation_steps"], [case["automation_steps"][1]])
-        self.assertEqual(len(engineering.selected_case()["automation_steps"]), 3)
-        engineering.case_save_button.click()
-        self.assertEqual(engineering.selected_case()["automation_steps"], [case["automation_steps"][1]])
 
     def test_move_checked_written_steps_as_a_group_and_keep_them_checked(self):
         engineering = self.window.engineering
@@ -2001,18 +1640,78 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(engineering.selected_case()["id"], "TC-001")
         self.assertEqual(engineering.selected_case()["title"], engineering.case_title.text())
 
+    def test_simlink_evidence_updates_case_and_requirement_links(self):
+        from app.engineering import CASE_FIELDS, catalog_label
+        from Simlink.test_automation import SCRIPT_FORMAT
+        from Simlink.test_automation.results import save_result
+
+        window = self.window
+        case = window.project["test_cases"][0]
+        with tempfile.TemporaryDirectory() as directory:
+            window.path = Path(directory) / "project.json"
+            engineering = window.engineering
+            engineering.refresh()
+            script = {
+                "format": SCRIPT_FORMAT, "schema_version": 1,
+                "catalog": catalog_label(window.project), "project": "DCM120",
+                "case": {field: case[field] for field in CASE_FIELDS},
+            }
+            script["case"]["automation_steps"] = [
+                {"action": "uds", "title": "Read session", "request": "22 F1 86", "expected": "62 F1 86 01"}
+            ]
+            for day, build, verdict in ((10, "1.0.0", "Failed"), (11, "1.1.0", "Passed")):
+                evidence_path = save_result(window.path, {
+                    "format": "simlink-test-evidence", "schema_version": 1, "script": script,
+                    "finished_at": f"2026-12-{day}T08:00:00+00:00", "environment": build,
+                    "verdict": verdict, "detail": "Diagnostic check completed <bench>",
+                    "steps": [{"title": "Read session", "status": verdict, "actual": "62 F1 86 01"}],
+                })
+                html_report = evidence_path.with_suffix(".html").read_text(encoding="utf-8")
+                self.assertIn(f"<dd>{build}</dd>", html_report)
+                self.assertIn("Diagnostic check completed &lt;bench&gt;", html_report)
+            result = engineering.case_table.item(0, 6)
+            for _ in range(40):
+                if result.data(Qt.ItemDataRole.AccessibleTextRole) == "Passed":
+                    break
+                QTest.qWait(50)
+            self.assertEqual(result.text(), "")
+            self.assertEqual(result.data(Qt.ItemDataRole.AccessibleTextRole), "Passed")
+            self.assertEqual(engineering.case_table.item(0, 7).text(), "1.1.0")
+            self.assertFalse(result.icon().isNull())
+            self.assertIn('title="Passed"', engineering.linked_case_anchors(case["requirements"][0])[0])
+            engineering.open_cases([case["id"]])
+            report = engineering.case_history.toPlainText()
+            self.assertIn("1.0.0 | Failed", report)
+            self.assertIn("1.1.0 | Passed", report)
+            self.assertIn("62 F1 86 01", report)
+            self.assertIn(".html", report)
+            saved_revision = case["revision"]
+            case["revision"] += 1
+            engineering.refresh()
+            result = engineering.case_table.item(0, 6)
+            self.assertEqual(result.data(Qt.ItemDataRole.AccessibleTextRole), "Passed")
+            self.assertIn(f"Case r{saved_revision}", result.toolTip())
+            self.assertEqual(engineering.case_table.item(0, 7).text(), "1.1.0")
+            save_result(window.path, {
+                "format": "simlink-test-evidence", "schema_version": 1, "script": script,
+                "finished_at": "2026-12-12T08:00:00+00:00", "environment": "1.2.0",
+                "verdict": "Failed", "detail": "Historical run failed.",
+                "steps": [{"title": "Read session", "status": "Failed", "actual": "62 F1 86 03"}],
+            })
+            engineering._simlink_results_changed()
+            self.assertEqual(result.data(Qt.ItemDataRole.AccessibleTextRole), "Failed")
+            self.assertIn(f"Case r{saved_revision}", result.toolTip())
+            self.assertEqual(engineering.case_table.item(0, 7).text(), "1.2.0")
+            self.assertFalse(window.dirty)
+
     def test_case_filters_combine_and_keep_linked_case_navigation(self):
-        from app.engineering import case_snapshot
 
         engineering = self.window.engineering
         table = engineering.case_table
         case = self.window.project["test_cases"][1]
         case.update(state="Approved", priority="High", category="Functional")
-        case["runs"].append({"project": "DCM120", "verdict": "Pass", "build": "Bench build 42",
-                             "timestamp": "2026-12-05", "actual": "", "evidence": "", "catalog": "",
-                             "specification": case_snapshot(case)})
         engineering.refresh()
-        id_filter, name, state, automation, priority, category, result, build = engineering.case_filters
+        id_filter, name, state, automation, priority, category, _result, _build = engineering.case_filters
         self.window.workspaces.setCurrentWidget(engineering.tests)
         self.qt.processEvents()
         self.assertFalse(id_filter.isVisible())
@@ -2032,28 +1731,26 @@ class GuiTests(unittest.TestCase):
         QTest.keyClicks(id_filter, "002")
         name.setText(case["title"].lower())
         state.setCurrentText("Approved")
-        automation.setCurrentText(table.item(1, 3).text())
+        automation.setCurrentText("Unassigned")
         priority.setCurrentText("High")
         category.setCurrentText("Functional")
-        result.setCurrentText("Passed")
-        build.setText("BUILD 42")
 
         def visible():
             return [table.item(row, 0).text() for row in range(table.rowCount()) if not table.isRowHidden(row)]
 
         self.assertEqual(visible(), ["002"])
-        self.assertEqual(button.toolTip(), "Test case filters (8 active)")
+        self.assertEqual(button.toolTip(), "Test case filters (6 active)")
         self.assertEqual(engineering.selected_case()["id"], "TC-002")
         engineering.case_filter_menu.close()
         self.assertFalse(id_filter.isVisible())
         self.assertEqual(visible(), ["002"])
-        build.setText("other build")
+        name.setText("unrelated case")
         self.assertEqual(visible(), [])
         self.assertIsNone(engineering.selected_case())
         self.assertTrue(any("TC-002" in anchor for anchor in engineering.linked_case_anchors(case["requirements"][0])))
         engineering.open_cases(["TC-002"])
         self.assertEqual(engineering.selected_case()["id"], "TC-002")
-        self.assertEqual(build.text(), "")
+        self.assertEqual(name.text(), "")
         self.assertEqual(len(visible()), 4)
 
     def test_case_detail_remains_open_when_saved_state_exits_filter(self):
@@ -2122,119 +1819,35 @@ class GuiTests(unittest.TestCase):
         click_header()
         self.assertEqual(ids[0].checkState(), Qt.CheckState.Checked)
         self.assertTrue(all(item.checkState() == Qt.CheckState.Unchecked for item in ids[1:]))
+        header = table.horizontalHeader()
+        self.assertEqual(header.sectionResizeMode(1), header.ResizeMode.Interactive)
+        table.setColumnWidth(1, table.viewport().width() + 100)
+        self.qt.processEvents()
+        self.assertGreater(table.horizontalScrollBar().maximum(), 0)
+        self.assertTrue(engineering.case_filter_button.isVisible())
+        button_bounds = engineering.case_filter_button.geometry()
+        self.assertGreaterEqual(button_bounds.left(), 0)
+        self.assertLess(button_bounds.right(), header.viewport().width())
 
-    def test_bulk_edit_checked_cases_respects_filters_and_formal_review(self):
-        window = self.window
-        engineering = window.engineering
-        table = engineering.case_table
-        window.workspaces.setCurrentWidget(engineering.tests)
-        engineering.test_actions_toggle.click()
-        self.assertFalse(engineering.bulk_edit_button.isEnabled())
-        for row in (0, 1):
-            table.item(row, 0).setCheckState(Qt.CheckState.Checked)
-        self.assertTrue(engineering.bulk_edit_button.isEnabled())
-        original = copy.deepcopy(window.project["test_cases"])
+    def test_bulk_edit_sets_automation_status_without_changing_steps(self):
+        engineering = self.window.engineering
+        case = self.window.project["test_cases"][0]
+        original_steps = case["steps"]
+        engineering.show_case_list()
+        engineering.case_table.item(0, 0).setCheckState(Qt.CheckState.Checked)
 
-        def bulk_edit(choices, *, selected, ecus=(), rejected=False):
-            def edit(dialog):
-                self.assertEqual(dialog.windowTitle(), f"Bulk edit ({selected} selected)")
-                editors = dialog.findChildren(QComboBox)
-                self.assertTrue(all(editor.currentText() == "Leave unchanged" for editor in editors))
-                self.assertTrue(all(editor.findText("Approved") == -1 for editor in editors))
-                checkboxes = dialog.findChildren(QCheckBox)
-                if ecus:
-                    dialog.show()
-                    self.qt.processEvents()
-                    compact_height = dialog.height()
-                    self.assertLess(compact_height, 420)
-                    self.assertTrue(all(not checkbox.isVisible() for checkbox in checkboxes))
-                for option, value in choices:
-                    editor = next(editor for editor in editors if editor.findText(option) >= 0)
-                    editor.setCurrentText(value)
-                if ecus:
-                    QTest.qWait(20)
-                    self.assertTrue(all(checkbox.isVisible() for checkbox in checkboxes))
-                    self.assertGreater(dialog.height(), compact_height)
-                    variant_mode = next(editor for editor in editors if editor.accessibleName() == "Project Variant change")
-                    variant_mode.setCurrentText("Inherit from linked requirements")
-                    QTest.qWait(20)
-                    self.assertEqual(dialog.height(), compact_height)
-                    variant_mode.setCurrentText("Set applicable ECUs")
-                for checkbox in checkboxes:
-                    if checkbox.text() in ecus:
-                        self.assertTrue(checkbox.isEnabled())
-                        checkbox.setChecked(True)
-                buttons = dialog.findChild(QDialogButtonBox)
-                buttons.button(QDialogButtonBox.StandardButton.Ok).click()
-                if rejected:
-                    self.assertTrue(any("save before editing" in label.text()
-                                        for label in dialog.findChildren(QLabel)))
-                    buttons.button(QDialogButtonBox.StandardButton.Cancel).click()
-                else:
-                    self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
-                return dialog.result()
+        def edit(dialog):
+            automation = next(editor for editor in dialog.findChildren(QComboBox)
+                              if editor.findText("Semi-automated") >= 0)
+            automation.setCurrentText("Semi-automated")
+            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+            return dialog.result()
 
-            with patch.object(QDialog, "exec", edit):
-                engineering.bulk_edit_button.click()
-
-        identifier_filter = engineering.case_filters[0]
-        identifier_filter.setText("001")
-        bulk_edit((("Unassigned", "High"),), selected=1)
-        self.assertEqual(window.project["test_cases"][0]["priority"], "High")
-        self.assertEqual(window.project["test_cases"][1], original[1])
-        identifier_filter.clear()
-
-        bulk_edit((("In Work", "In Work"), ("Auto-detect", "Manual"),
-                   ("Unclassified", "Security"), ("From category", "Safety"),
-                   ("Set applicable ECUs", "Set applicable ECUs")),
-                  selected=2, ecus=("DCM120", "SCM110"))
-        first, second = window.project["test_cases"][:2]
-        self.assertEqual(first["revision"], original[0]["revision"] + 2)
-        self.assertEqual(second["revision"], original[1]["revision"] + 1)
-        for case in (first, second):
-            self.assertEqual(case["state"], "In Work")
-            self.assertEqual(case["automation_classification"], "Manual")
-            self.assertEqual(case["category"], "Security")
-            self.assertEqual(case["security_safety_relevance"], "Safety")
-            self.assertEqual(case["project_variants"], ["DCM120", "SCM110"])
-        self.assertEqual(window.project["test_cases"][2:], original[2:])
-
-        bulk_edit((("Ready for review", "Ready for review"),), selected=2)
-        submitted = copy.deepcopy(window.project["test_cases"])
-        for case in submitted[:2]:
-            self.assertEqual(case["state"], "Ready for review")
-            self.assertEqual(case["formal_reviews"], [{"revision": case["revision"], "decisions": {}, "comments": []}])
-
-        bulk_edit((("Unassigned", "Low"),), selected=2)
-        for updated, prior in zip(window.project["test_cases"][:2], submitted[:2]):
-            self.assertEqual(updated, dict(prior, priority="Low"))
-
-        identifier_filter.setText("001")
-        bulk_edit((("In Work", "In Work"),), selected=1)
-        identifier_filter.clear()
-        approved = window.project["test_cases"][1]
-        approved["state"] = "Approved"
-        approved["formal_reviews"][-1]["decisions"] = dict.fromkeys(engineering.case_review_editors, "Reviewed")
-        engineering.refresh()
-        before_rejected_edit = copy.deepcopy(window.project["test_cases"])
-        bulk_edit((("In Work", "In Work"), ("Unassigned", "High")), selected=2, rejected=True)
-        self.assertEqual(window.project["test_cases"], before_rejected_edit)
-        bulk_edit((("In Work", "In Work"),), selected=2)
-        bulk_edit((("Auto-detect", "Auto-detect"),
-                   ("Inherit from linked requirements", "Inherit from linked requirements")), selected=2)
-        for case in window.project["test_cases"][:2]:
-            self.assertEqual(case["state"], "In Work")
-            self.assertNotIn("automation_classification", case)
-            self.assertNotIn("project_variants", case)
-            self.assertEqual(len(case["formal_reviews"]), 1)
-        bulk_edit((("New", "New"),), selected=2)
-        self.assertEqual([case["state"] for case in window.project["test_cases"][:2]], ["New", "New"])
-        bulk_edit((("Obsolete", "Obsolete"),), selected=2)
-        self.assertEqual([case["state"] for case in window.project["test_cases"][:2]], ["Obsolete", "Obsolete"])
-        with tempfile.TemporaryDirectory() as directory:
-            window.path = Path(directory) / "bulk-test-cases.json"
-            self.assertTrue(window.save())
-            self.assertEqual(load_project(window.path)["test_cases"], window.project["test_cases"])
+        with patch.object(QDialog, "exec", edit):
+            engineering.bulk_edit_cases()
+        updated = self.window.project["test_cases"][0]
+        self.assertEqual(updated["automation_classification"], "Semi-automated")
+        self.assertEqual(updated["steps"], original_steps)
 
     def test_case_metadata_and_written_steps_survive_save(self):
         engineering = self.window.engineering
@@ -2290,45 +1903,6 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(saved["description"], "Verify the startup diagnostic response.")
         self.assertEqual(saved["procedure_steps"][1], {"title": "Record the active session.",
                                                        "expected": "Session is Default."})
-
-    def test_automated_request_and_response_cells_edit_independently(self):
-        window = self.window
-        project = load_project(WORKING_PROJECT_PATH)
-        project["test_cases"][0]["state"] = "In Work"
-        window.replace_project(project, None)
-        engineering = window.engineering
-        engineering.open_cases(["TC-001"])
-        engineering.case_sections.setCurrentIndex(engineering.case_secondary_tab)
-        self.qt.processEvents()
-        table = engineering.case_secondary_steps
-        original = engineering.selected_case()["automation_steps"][1]
-
-        def edit(dialog):
-            fields = dialog.findChildren(QLineEdit)
-            if dialog.windowTitle() == "Automated step":
-                self.assertEqual(fields[1].text(), original["request"])
-                self.assertTrue(fields[2].isHidden())
-                fields[1].setText("22 F1 51 00")
-            else:
-                self.assertEqual(dialog.windowTitle(), "Edit expected response")
-                self.assertEqual(len(fields), 1)
-                self.assertEqual(fields[0].text(), original["expected"])
-                fields[0].setText("7F 22 13")
-            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
-            return dialog.result()
-
-        with patch.object(QDialog, "exec", edit):
-            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
-                             pos=table.visualItemRect(table.item(1, 1)).center())
-            self.assertEqual(engineering.case_draft["automation_steps"][1]["expected"], original["expected"])
-            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
-                             pos=table.visualItemRect(table.item(1, 2)).center())
-
-        self.assertEqual(engineering.selected_case()["automation_steps"][1], original)
-        self.assertEqual(engineering.case_draft["automation_steps"][1],
-                         dict(original, request="22 F1 51 00", expected="7F 22 13"))
-        engineering.case_save_button.click()
-        self.assertEqual(engineering.selected_case()["automation_steps"][1]["expected"], "7F 22 13")
 
     def test_approved_case_stays_read_only_until_in_work_is_saved(self):
         engineering = self.window.engineering
@@ -2519,8 +2093,8 @@ class GuiTests(unittest.TestCase):
                 fields[1].setText("New fixture case")
                 dialog.findChildren(QPlainTextEdit)[1].setPlainText("Bench ready.")
                 editors = dialog.findChildren(TestStepsEditor)
-                written = next(editor for editor in editors if not editor.automated)
-                written.edit_step(new=True)
+                self.assertEqual(len(editors), 1)
+                editors[0].edit_step(new=True)
             else:
                 step, expected = dialog.findChildren(QPlainTextEdit)
                 step.setPlainText("Read the fixture.")
@@ -2533,6 +2107,7 @@ class GuiTests(unittest.TestCase):
         case = engineering.selected_case()
         self.assertEqual(case["title"], "New fixture case")
         self.assertEqual(case["procedure_steps"], [{"title": "Read the fixture.", "expected": "Reading is available."}])
+        self.assertNotIn("runs", case)
 
     def test_invalid_open_retains_current_document(self):
         baseline = copy.deepcopy(self.window.project)

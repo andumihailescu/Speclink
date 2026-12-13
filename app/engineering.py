@@ -3,28 +3,17 @@
 import copy
 
 from diagnostic_catalog import message_fields, validate_catalog
-from test_automation import (
-    ANY_RESPONSE_BYTE, SCHEMA_VERSION, SCRIPT_FORMAT, format_response_pattern,
-    validate_executable_script, validate_script, validate_steps,
-)
 
 
 PROJECTS = ("DCM120", "SCM110", "LMCU100", "RXU01", "TXU01")
 TOPIC_ENTRY_GROUPS = {"diagnostic_services": "UDS services", "communication": "Communication"}
 CASE_FIELDS = ("id", "revision", "title", "requirements", "preconditions", "steps", "expected")
-SCRIPT_OPTIONAL_FIELDS = ("project_variants", "automation_steps")
-OPTIONAL_CASE_FIELDS = (*SCRIPT_OPTIONAL_FIELDS, "description", "postconditions", "state",
-                        "priority", "category", "procedure_steps", "automation_classification",
-                        "security_safety_relevance", "formal_reviews")
+LEGACY_CASE_FIELDS = ("automation_steps", "automation_script", "automation_script_name")
+OPTIONAL_CASE_FIELDS = ("project_variants", "description", "postconditions", "state",
+                        "priority", "category", "automation_classification", "procedure_steps",
+                        "security_safety_relevance", "testing_method", "formal_reviews")
 RUN_FIELDS = ("timestamp", "build", "verdict", "actual", "evidence", "specification", "catalog")
 VERDICTS = ("Pass", "Fail", "Blocked", "Inconclusive")
-TEST_RESULT_LABELS = {
-    "Fail": "Failed",
-    "Blocked": "Blocked",
-    "Inconclusive": "Inconclusive",
-    None: "Not executed",
-    "Pass": "Passed",
-}
 READY_FOR_REVIEW = "Ready for review"
 TEST_STATES = ("New", "In Work", READY_FOR_REVIEW, "Approved", "Obsolete")
 TEST_STATE_CHOICES = {
@@ -35,9 +24,11 @@ TEST_STATE_CHOICES = {
     "Obsolete": ("Obsolete", "In Work"),
 }
 FORMAL_REVIEWERS = {"embedded_engineer": "Embedded engineer", "test_engineer": "Test engineer", "owner": "Owner (you)"}
+OWNER_REVIEW_WAIVER = "Owner waived specialist review for this revision"
 REVIEW_DECISIONS = ("Reviewed", "Rejected")
-AUTOMATION_MODES = ("Manual", "Semi-automated", "Automated")
 TEST_PRIORITIES = ("Unassigned", "Low", "Medium", "High", "Critical")
+AUTOMATION_MODES = ("Unassigned", "Manual", "Semi-automated", "Automated")
+TESTING_METHODS = ("Requirement-based testing", "Native testing")
 TEST_CATEGORIES = ("Unclassified", "Functional", "Safety", "Security", "Safety and Security")
 SECURITY_SAFETY_RELEVANCE = ("Not relevant", "Safety", "Security", "Safety and Security")
 MESSAGES = ("request", "positive")
@@ -90,47 +81,15 @@ def case_in_project(case, project, requirement_variants):
     return not variants or project in variants
 
 
-def project_case_runs(case, project):
-    return [run for run in case["runs"]
-            if run.get("project") == project
-            or ("project" not in run and
-                [name.upper() for name in run["specification"].get("project_variants", [])] == [project])]
-
-
 def case_display_id(identifier):
     return identifier.removeprefix("TC-")
 
 
-def uds_step_text(request, expected):
-    def hex_bytes(payload):
-        return " ".join(token if token.startswith("$") else f"${token.upper()}"
-                        for token in payload.split())
-
-    action = f"Send a physically addressed UDS request:\n\n{hex_bytes(request)}"
-    if expected.casefold() == "no response":
-        return action, "Expect no response."
-    expected = format_response_pattern(expected)
-    sid = expected.split()[0].upper()
-    kind = {ANY_RESPONSE_BYTE: "", "7F": "negative "}.get(sid, "positive ")
-    result = f"Expect {kind}response:\n\n{hex_bytes(expected)}"
-    if ANY_RESPONSE_BYTE in expected.split():
-        result += f"\n\n{ANY_RESPONSE_BYTE} matches any one byte. Response length must match the pattern."
-    return action, result
-
-
-def linked_case_reports(snapshot, project, requirement_id, *, runs_for_case=None, include_obsolete=False):
-    """Return each applicable linked case and its latest report covering the requirement."""
+def linked_cases(snapshot, project, requirement_id, *, include_obsolete=False):
     variants = requirement_variant_index(snapshot)
-    reports = []
-    for case in snapshot.get("test_cases", []):
-        if ((case.get("state") == "Obsolete" and not include_obsolete) or requirement_id not in case["requirements"]
-                or not case_in_project(case, project, variants)):
-            continue
-        runs = project_case_runs(case, project) if runs_for_case is None else runs_for_case(case)
-        report = next((run for run in reversed(runs)
-                       if requirement_id in run["specification"].get("requirements", ())), None)
-        reports.append((case, report))
-    return reports
+    return [case for case in snapshot.get("test_cases", [])
+            if (include_obsolete or case.get("state") != "Obsolete")
+            and requirement_id in case["requirements"] and case_in_project(case, project, variants)]
 
 
 def case_component(case, communication_requirements):
@@ -145,19 +104,37 @@ def case_component(case, communication_requirements):
     return "Diagnostic"
 
 
-def duplicate_automated_case(case, cases):
+def case_dids(case, project):
+    requirement_ids = set(case["requirements"])
+    return [
+        (did["did"], did["name"])
+        for did in project.get("dids", [])
+        if any(row["id"] in requirement_ids and row["type"] == "Requirement"
+               for row in did.get("requirements", []))
+    ]
+
+
+def case_sid(case):
+    for token in case["title"].upper().split("_"):
+        if token.startswith("SID") and len(token) == 5:
+            sid = token[3:]
+            if all(character in "0123456789ABCDEF" for character in sid):
+                return sid
+    return None
+
+
+def duplicate_test_procedure(case, cases):
     """Find an equivalent linked procedure irrespective of its project override."""
-    if not case["requirements"] or not case.get("automation_steps"):
+    if not case["requirements"]:
         return None
 
     def procedure(candidate):
-        return ({*candidate["requirements"]},
+        steps = candidate.get("procedure_steps")
+        if steps is None:
+            steps = (candidate["steps"], candidate["expected"])
+        return (set(candidate["requirements"]),
                 " ".join(candidate["preconditions"].split()).casefold(),
-                candidate.get("postconditions", ""),
-                candidate.get("procedure_steps", []),
-                [{key: value for key, value in step.items()
-                  if key != "title" or step["action"] == "operator"}
-                 for step in candidate.get("automation_steps", [])])
+                candidate.get("postconditions", ""), steps)
 
     target = procedure(case)
     return next((candidate["id"] for candidate in cases
@@ -202,20 +179,24 @@ def _validate_case(case):
     if (not isinstance(links, list) or any(not isinstance(identifier, str) for identifier in links)
             or len(links) != len(set(links))):
         raise ValueError(f"{case['id']}: provide distinct requirement IDs.")
-    if "automation_steps" in case:
-        try:
-            validate_steps(case["automation_steps"])
-        except ValueError as error:
-            raise ValueError(f"{case['id']}: {error}") from error
     for key in ("description", "postconditions"):
         if key in case and not isinstance(case[key], str):
             raise ValueError(f"{case['id']}: {key} must be text.")
-    for key, choices in (("state", TEST_STATES), ("priority", TEST_PRIORITIES), ("category", TEST_CATEGORIES),
-                         ("automation_classification", AUTOMATION_MODES),
+    for key, choices in (("state", TEST_STATES), ("automation_classification", AUTOMATION_MODES), ("priority", TEST_PRIORITIES), ("category", TEST_CATEGORIES),
                          ("security_safety_relevance", (*SECURITY_SAFETY_RELEVANCE, "Neither"))):
         if key in case and case[key] not in choices:
             raise ValueError(f"{case['id']}: invalid test {key}.")
     _validate_formal_reviews(case)
+    if case.get("testing_method", TESTING_METHODS[0]) not in TESTING_METHODS:
+        raise ValueError(f"{case['id']}: select a supported testing method.")
+    if case.get("testing_method") == TESTING_METHODS[1] and (
+        not case["title"].startswith("SWRT_SENS_NATIVE_")
+        or not case.get("description", "").strip()
+        or not case["preconditions"].strip()
+        or not isinstance(case.get("procedure_steps"), list)
+        or len(case["procedure_steps"]) != 1
+    ):
+        raise ValueError(f"{case['id']}: a native case needs a SWRT_SENS_NATIVE_ name, description, preconditions and one written step.")
     if "procedure_steps" in case:
         steps = case["procedure_steps"]
         if not isinstance(steps, list) or not steps or any(
@@ -227,7 +208,7 @@ def _validate_case(case):
 
 
 def all_reviews_complete(decisions):
-    return all(decisions.get(reviewer) == "Reviewed" for reviewer in FORMAL_REVIEWERS)
+    return all(decisions.get(reviewer) in ("Reviewed", OWNER_REVIEW_WAIVER) for reviewer in FORMAL_REVIEWERS)
 
 
 def current_review_complete(revision, reviews):
@@ -269,7 +250,7 @@ def apply_case_edit(saved, proposed, cases):
     updated["revision"] = saved["revision"]
     other_fields = (saved.keys() | proposed.keys()) - {"formal_reviews"}
     if any(saved.get(key) != proposed.get(key) for key in other_fields):
-        duplicate = duplicate_automated_case(updated, cases)
+        duplicate = duplicate_test_procedure(updated, cases)
         if duplicate:
             raise ValueError(f"{saved['id']}: reuse {duplicate} for this procedure.")
         if not same_reviewed_revision:
@@ -297,7 +278,8 @@ def validate_formal_reviews(identifier, current_revision, state, reviews, accept
         revision, decisions, comments = review["revision"], review["decisions"], review["comments"]
         if (type(revision) is not int or not previous_revision < revision <= current_revision
                 or not isinstance(decisions, dict) or set(decisions) - FORMAL_REVIEWERS.keys()
-                or any(decision not in REVIEW_DECISIONS for decision in decisions.values())
+                or any(decision not in (*REVIEW_DECISIONS, OWNER_REVIEW_WAIVER) for decision in decisions.values())
+                or (OWNER_REVIEW_WAIVER in decisions.values() and set(decisions) != FORMAL_REVIEWERS.keys())
                 or not isinstance(comments, list)
                 or any(not isinstance(comment, str) or not comment.strip() for comment in comments)):
             raise ValueError(message)
@@ -310,19 +292,6 @@ def validate_formal_reviews(identifier, current_revision, state, reviews, accept
         raise ValueError(f"{identifier}: approval requires all three reviewers on the current revision.")
 
 
-def automation_status(case):
-    return case.get("automation_classification") or detected_automation_status(case)
-
-
-def detected_automation_status(case):
-    steps = case.get("automation_steps", [])
-    if not steps:
-        return "Manual"
-    if any(step["action"] == "operator" for step in steps):
-        return "Semi-automated"
-    return "Automated"
-
-
 def case_snapshot(case):
     return {key: copy.deepcopy(case[key]) for key in (*CASE_FIELDS, *OPTIONAL_CASE_FIELDS) if key in case}
 
@@ -330,24 +299,6 @@ def case_snapshot(case):
 def catalog_label(project):
     catalog = project.get("catalog")
     return f"{catalog['id']} r{catalog['revision']}" if catalog else "None"
-
-
-def build_test_script(project, case, selected_project):
-    if not case.get("automation_steps"):
-        raise ValueError(f"{case['id']}: add automated steps before exporting.")
-    specification = {key: copy.deepcopy(case[key]) for key in (*CASE_FIELDS, *SCRIPT_OPTIONAL_FIELDS) if key in case}
-    variants = case_projects(case, requirement_variant_index(project))
-    if variants and "project_variants" not in specification:
-        specification["project_variants"] = sorted(variants)
-    return validate_script({"format": SCRIPT_FORMAT, "schema_version": SCHEMA_VERSION,
-                            "project": selected_project, "catalog": catalog_label(project), "case": specification})
-
-
-def build_executable_test_script(project, case, selected_project):
-    script = build_test_script(project, case, selected_project)
-    if case.get("state") != "Approved":
-        raise ValueError(f"{case['id']}: approve the test case in SpecLink before running it in Simlink.")
-    return validate_executable_script(dict(script, state=case["state"]))
 
 
 def validate_engineering_data(snapshot):
@@ -366,7 +317,7 @@ def validate_engineering_data(snapshot):
         raise ValueError("Test cases must be a list.")
     ids = set()
     for case in cases:
-        if not isinstance(case, dict) or set(case).difference(OPTIONAL_CASE_FIELDS) != {*CASE_FIELDS, "runs"}:
+        if not isinstance(case, dict) or set(case).difference(OPTIONAL_CASE_FIELDS, LEGACY_CASE_FIELDS, {"runs"}) != set(CASE_FIELDS):
             raise ValueError("Invalid test case fields.")
         _validate_case(case)
         identifier = case["id"]
@@ -375,9 +326,9 @@ def validate_engineering_data(snapshot):
         ids.add(identifier)
         if any(link not in requirements for link in case["requirements"]):
             raise ValueError(f"{identifier}: test links must refer to existing Requirement entries.")
-        if not isinstance(case["runs"], list):
+        if not isinstance(case.get("runs", []), list):
             raise ValueError(f"{identifier}: runs must be a list.")
-        for run in case["runs"]:
+        for run in case.get("runs", []):
             if not isinstance(run, dict) or set(run) - {"project"} != set(RUN_FIELDS):
                 raise ValueError(f"{identifier}: invalid test run fields.")
             if any(not isinstance(run[key], str) or not run[key].strip()
@@ -387,7 +338,7 @@ def validate_engineering_data(snapshot):
                 raise ValueError(f"{identifier}: invalid project for recorded run.")
             specification = run["specification"]
             if (not isinstance(specification, dict)
-                    or set(specification).difference(OPTIONAL_CASE_FIELDS) != set(CASE_FIELDS)):
+                    or set(specification).difference(OPTIONAL_CASE_FIELDS, LEGACY_CASE_FIELDS) != set(CASE_FIELDS)):
                 raise ValueError(f"{identifier}: missing test specification snapshot.")
             _validate_case(specification)
             if specification["id"] != identifier or specification["revision"] > case["revision"]:

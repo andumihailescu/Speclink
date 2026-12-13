@@ -1,0 +1,56 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-055",
+      "revision": 10,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetFromExtendedSuppressed_NoPositiveResponse",
+      "requirements": [
+        "148"
+      ],
+      "preconditions": "Use the authorized isolated DCM120 bench with propulsion physically disconnected, one physically addressed ISO-TP tester, and periodic TesterPresent disabled. Capture both diagnostic CAN IDs in one timestamped trace. Record Blocked if these prerequisites are unavailable.",
+      "steps": "1. Set Neutral with the ESC relay idle. Before starting the timer, use read-only inspection to observe the applied mode and drive transition state. Confirm a 1,500 us neutral throttle output. Resume normal execution and hold settled Neutral with idle relay for at least 21.5 ms before transmitting the diagnostic request.\n2. Start the 5.1 s observation window when transmitting the Extended Session request.\n\nSend a physically addressed UDS request:\n\n$10 $03\n3. Verify the active session before the reset.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n4. Request Hard Reset with positive-response suppression.\n\nSend a physically addressed UDS request:\n\n$11 $81\n5. Read F186 as soon as communication resumes. Do not send a session change after the reset request.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Applied Neutral, no drive transition, neutral throttle output, and an idle relay are recorded before the timed sequence.\n2. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n3. Expect positive response:\n\n$62 $F1 $86 $03\n4. Expect no response.\n\nThe timestamped trace shows no response to 11 81 on the physical response ID before the next request.\n5. Expect positive response:\n\n$62 $F1 $86 $01\n\nThe F186 response arrives less than 5.1 s after 10 03. A late readback or a missing trace makes the result Inconclusive.",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "operator",
+          "title": "Verify and record settled Neutral, then run the suppressed 11 81 check. Attach the timestamped diagnostic CAN trace."
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:11:28.680807+00:00",
+  "finished_at": "2026-12-12T14:11:31.599884+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Verify and record settled Neutral, then run the suppressed 11 81 check. Attach the timestamped diagnostic CAN trace.",
+      "action": "operator",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:11:28.680807+00:00",
+      "finished_at": "2026-12-12T14:11:31.599884+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Operator confirmed completion."
+    }
+  ]
+}

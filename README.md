@@ -21,7 +21,7 @@ be used for a desktop shortcut. Toolbar icons use Tabler outline SVGs, and
 numeric requirement IDs and DID fields use IBM Plex Mono. Both are
 [bundled locally](app/assets/README.md).
 
-Keep the shared `diagnostic_catalog/` and `test_automation/` Python packages in
+Keep the shared `diagnostic_catalog/` Python package in
 the parent workspace.
 If Simlink's environment is unavailable, create a local Python 3.10+ environment
 from the SpecLink folder:
@@ -205,8 +205,8 @@ identify the component. For older titles, cases linked exclusively to
 Communication requirements appear under Communication, and the rest appear
 under Diagnostic.
 
-Use the filter icon in the **Last build** header to narrow the list by
-any of the eight columns. Text fields match partial values without regard to
+Use the filter icon in the **Category** header to narrow the list by
+ID, name, state, priority, or category. Text fields match partial values without regard to
 case, and dropdowns match the selected value. Simultaneous filters must all
 match. Use **Clear filters** to restore the list for the selected ECU and component.
 Use the checkboxes beside case IDs to mark individual cases, or the checkbox
@@ -221,7 +221,7 @@ visible cases, or select one case with no boxes checked. Confirm the listed IDs
 and save the project. Save Approved cases as **In Work** before deleting them.
 
 Open the right-hand actions panel and choose **Bulk edit** to update the checked
-cases visible in the current list. Choose a state or set Automation, Priority,
+cases visible in the current list. Choose a state or set Priority,
 Category, Security/Safety relevance, and Project Variant. Each field starts at
 **Leave unchanged**. State choices apply to every selected case, and submitting
 cases for review starts a separate round on each changed revision. Cases already
@@ -240,25 +240,38 @@ Reuse an existing case for every requirement and ECU variant its evidence
 covers. Link SID `0x22` and `0x2E` requirements to the existing DID cases when
 they exercise the same behavior.
 
+Test procedures are not limited to diagnostic requests. A scenario may include
+bench setup, power or actuator-signal changes, neutral/drive-mode selection,
+relay state, timing, reboot/reset setup, CAN or instrument observations,
+operator confirmation and postconditions. Write all steps in the order they
+must be performed and specify the evidence needed for the verdict.
+
+Simlink writes execution reports beside the saved SpecLink project. SpecLink
+refreshes the **Last result** icon and build for the selected ECU when a
+report arrives. The list retains the latest recorded verdict across case
+revisions, and its tooltip shows the recorded revision. Linked-test colors
+reflect reports for the current case revision and diagnostic catalog.
+Open **Execution record** on the case to see the software version, verdict,
+step results, and evidence file for each run, including earlier revisions.
+
 Open **Diagnostic Database** from the top-right corner of the File menu row.
 Click the button again to return to Requirements and Tests.
 
 - In **Tests**, choose **Add test case** to create a case. A new case starts
-  with at least one written or automated step and
+  with at least one written step and
   initially applies to the selected ECU. Shared cases retain one ID and
   revision across the project views.
-- The **Tests** list shows the case name, state, automation, priority,
-  category and latest result and build for the selected project. Double-click a case
+- The **Tests** list shows the case ID, name, state, priority, and category for
+  the selected project. Double-click a case
   to open **Summary** and edit **Attributes**. The description stays visible while you switch between
   **Linked requirements**, **Preconditions**, **Postconditions**, **Test steps**,
-  any additional written or automated procedure, and **Execution history**.
+  and **Formal review**.
   Click an ID or its preview under **Linked requirements** to read the full
   requirement while staying in the case. **Add requirement** opens a searchable
   picker. Select the checkboxes beside existing links and use **Remove checked**
-  to unlink them. Use the controls in **Test steps** or the additional procedure
-  tab to add, remove, or reorder steps. Click the **Test step** or
-  **Expected result** cell to edit it separately. The expected result for an
-  automated wait or operator checkpoint is generated from its action. Check multiple
+  to unlink them. Use **Test steps** to add, remove, or reorder the complete
+  procedure. Click the **Test step** or **Expected result** cell to edit it
+  separately. Check multiple
   steps to remove or move them together. Moving keeps their relative order and
   selection.
 - Edits to an existing case stay in a draft across its sections. Use **Save**
@@ -268,23 +281,18 @@ Click the button again to return to Requirements and Tests.
   Click the case name or the **Test description**, **Preconditions**, or
   **Postconditions** box to open its text editor. The case ID is read-only.
   An **Approved** case stays read-only until you set its State to **In Work**
-  and save. You can still open it in Simlink and record runs.
-  The arrow beside the case ID returns to the same row. **Open in Simlink**
-  appears beside **Record run**. The **Linked test** column in
+  and save. The arrow beside the case ID returns to the same row.
+  The **Linked test** column in
   Requirements shows a wrapped link such as `001: SWRT_SENS_…` and opens
   the case directly. SpecLink displays numeric IDs with leading zeros.
   Saved records and Simlink scripts retain identifiers such as `TC-001`.
 - **State** is editable above the description in every case section. The
   **Project Area** dropdown currently lists **TT02ULTRA**. Use **Attributes**
-  on **Summary** to change Automation, Priority or Category.
+  on **Summary** to change Priority or Category.
   **Project Variant** lets you select one or more ECUs
   or inherit variants from the linked requirements. **Security/Safety relevant**
   offers **Not relevant**, **Safety**, **Security**, or **Safety and Security**. It defaults to the case's
   Category and can be set independently.
-  **Auto-detect** classifies cases from their
-  steps. Cases with an operator checkpoint are semi-automated. A manual
-  classification override updates SpecLink's list and filters. Simlink
-  continues to execute the authored automated steps.
 - New cases follow **New → In Work → Ready for review → Approved**. From
   **In Work**, you can return a case to **New**. Cases in **New** or **In Work**
   can move directly to **Obsolete**. An **Approved** case must return to
@@ -302,18 +310,6 @@ Click the button again to return to Requirements and Tests.
   revision, you can make changes while it is under review and update the decision.
   Moving to **In Work** and submitting again starts a separate review round and
   retains prior decisions and comments in the project.
-- **Record run** records the build or environment, verdict, actual result and
-  evidence reference. The run retains the active project, case specification
-  and catalog revision used for the record. Use the exported Simlink result file
-  as the evidence reference when recording an automated run.
-- **Linked test** in Diagnostic and Communication requirements colors each
-  case link by its latest report covering that requirement on the selected ECU.
-  Green means passed, red means failed or blocked, brown means inconclusive,
-  and teal means not executed. **Last result** in Tests uses a green check,
-  red cross, red bar, brown question mark, or gray empty circle. It shows the
-  latest run for the selected ECU, including runs on earlier case revisions.
-  Hover over an icon for the verdict and the executed revision when it differs
-  from the current revision, or use the **Last result** filter.
 - In **Diagnostic Database**, select a wire definition or search for a DID to
   open its editable fields. Use the **Wire definitions** table to add or edit
   a definition for a service, DID and applicable ECU variants. The DID details
@@ -329,7 +325,7 @@ Click the button again to return to Requirements and Tests.
 
 ### Writing diagnostic test steps
 
-Put each request, wait, or operator action on its own row. Keep setup
+Put each diagnostic request, CAN stimulus, wait, manual observation, or other action on its own row. Keep setup
 conditions in **Preconditions** and put the observable result in
 **Expected result**. TT02ULTRA uses UDS over CAN with ISO-TP.
 Keep session and security rules in their dedicated requirements. Where a
@@ -342,68 +338,8 @@ sequence. Include security setup when it matters to the behavior under test.
 | Send a physically addressed UDS request:<br><br>`$22 $F1 $51` in Default Session | Expect negative response:<br><br>`$7F $22 $31` |
 | Send a physically addressed UDS request:<br><br>`$3E $80` | Expect no response. |
 
-`$XX` in the example represents a payload byte. For an executable check,
-enter the exact expected bytes or named run-time parameters and state how
-their values are obtained. SpecLink displays bytes with `$` prefixes and
-keeps the existing hex input format for Simlink.
-
-### Open a test in Simlink
-
-1. Choose the ECU under **Project** and open the case in **Tests**. Author or
-   reorder its automated steps in **Test steps** or **Automated steps**.
-2. Use **Send UDS and check response** for a logical request and exact expected response. Enter
-   space-separated hex bytes without ISO-TP framing. Each `$XX` in an expected
-   response matches one byte of any value. Fixed bytes and total response length
-   must still match. For F190 reads, use `62 F1 90` followed by seventeen `$XX`
-   tokens to verify the positive response and length. Use `62 F1 90 $capture_vin` to capture a baseline
-   in the current run and `62 F1 90 $stored_vin` to compare a later readback.
-   Use **No response** for
-   a suppress-positive request. Use **Wait** for a delay in
-   milliseconds, or **Operator checkpoint** to pause for a stated action or prerequisite.
-3. Complete **Formal review**, then use **File → Save** to make approved
-   automated cases appear in Simlink under **Saved SpecLink cases** for the
-   selected ECU. Check cases
-   in the Simlink tree to run them in sequence. To load the
-   current case directly, choose **Open in Simlink** from the test actions.
-   Simlink launches if needed and loads the current case in
-   **Automated Tests**. The transfer includes the revision, linked requirements,
-   ordered steps, active project, and catalog revision. Use **Save** to retain
-   edits in SpecLink.
-4. Run the case when the bench is ready. See the [Simlink run guide](../Simlink/README.md#run-a-speclink-test).
-
-Simlink automatically reports completed executions from saved SpecLink projects.
-Open the case under **Tests** for the selected ECU to see its result, build or
-environment, and evidence. The run history includes the executed revision.
-Simlink stores the evidence next to the project file in
-`<project filename>.simlink-runs/`. Keep that directory with the project when
-moving or copying its evidence. **Record run** remains available for manual
-tests or evidence from a portable script.
-
-Use **Export test script** to save a portable JSON copy of an approved case
-when transferring it to another workspace or machine.
-
-All active Communication requirements have a linked case with executable
-steps. F151, F186, F190 and TesterPresent apply to DCM120, LMCU100, RXU01 and
-SCM110. TC-002, TC-015 and TC-028 use the **Software build** selected in
-Simlink to check F151 major, minor and patch. The expected response pattern
-`62 F1 51 $major $minor $patch $XX $XX` still requires eight bytes. The two
-`$XX` positions capture CW and CY without comparing their values. TC-005 enters
-Default Session directly. TC-010 includes an operator restart step and verifies the
-volatile VIN behavior on SCM110, LMCU100 and RXU01. DCM120's TC-016 verifies
-the write inhibit and VIN retention across reset. TC-017 runs DCM120 native
-reset checks and retains the operator checkpoint for the physical reboot trace.
-TC-006 verifies that both TesterPresent forms keep Extended Session active
-past the original deadline and that inactivity returns it to Default Session.
-TC-018 checks unsupported TesterPresent subfunctions. TC-033 through TC-036
-separately check normal responses, suppression, malformed requests and S3 expiry
-after rejection. TC-015 covers the
-Communication requirements for physical ISO-TP addressing and transmit-failure
-recovery on DCM120 and RXU01 with native fault injection and a CAN capture
-checkpoint. TC-019 through TC-027 use **Run ECU host tests** for the selected
-DCM120 or RXU01 variant. This starts the maintained Windows C++17 host-test
-runner and stores its log under `build/communication-native`. A virtual Simlink
-connection can run host-only cases. Operator checkpoints remain for physical
-observations and the RXU01 absolute transport timeout review.
+`$XX` represents any one payload byte. State which values must match and how
+those values are obtained.
 
 ## F151 example and length convention
 
@@ -424,8 +360,7 @@ encoded as binary fields. Concrete expected version bytes depend on the build un
 functional addressing remains outside the existing physical DCM120 bench
 profile. Other session policy is explicitly TBD / outside that profile.
 
-Startup and Save use the working project file. Automated tests generate their
-own records without reading or writing the working file.
+Startup and Save use the working project file. Historical run and automation fields from older files are preserved as archived project data.
 
 ## Validation and limits
 

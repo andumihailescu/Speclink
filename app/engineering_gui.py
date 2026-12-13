@@ -1,48 +1,48 @@
 """Catalog and test workspaces for the engineering desktop app."""
 
 import copy
-from datetime import datetime, timezone
 from html import escape
 import json
 from math import ceil
 from pathlib import Path
-import sys
-import time
 
-from PySide6.QtCore import QFileSystemWatcher, QEvent, QPoint, QProcess, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QFileSystemWatcher, QTimer, QEvent, QPoint, QSignalBlocker, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit, QListWidget,
     QListWidgetItem, QMenu, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QSplitter, QStackedWidget, QStyle, QStyleOptionViewItem,
+    QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QStyle, QStyleOptionViewItem,
     QTableWidget, QTableWidgetItem,
     QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget, QWidgetAction,
 )
 
+try:
+    from Simlink.test_automation.results import read_results, result_directory
+except ModuleNotFoundError as error:
+    if error.name not in ("Simlink", "Simlink.test_automation"):
+        raise
+    read_results = None
+
 from diagnostic_catalog import SERVICES, empty_catalog
-from test_automation import F151_BUILD_RESPONSE, MAX_WAIT_MS, format_response_pattern, script_specification, validate_steps
-from test_automation.handoff import notify_simlink
-from test_automation.results import read_results, result_directory
 from .engineering import (
-    AUTOMATION_MODES, FORMAL_REVIEWERS, PROJECTS, READY_FOR_REVIEW, REVIEW_DECISIONS,
-    SECURITY_SAFETY_RELEVANCE, TEST_CATEGORIES, TEST_PRIORITIES, TEST_RESULT_LABELS, TEST_STATES, TOPIC_ENTRY_GROUPS,
-    VERDICTS, all_reviews_complete, apply_case_edit, automation_status,
-    build_executable_test_script, build_test_script, case_component, case_content_locked, case_display_id,
-    case_in_project, case_projects, case_snapshot, case_state_choices, catalog_label, did_in_project, did_supports_service,
-    detected_automation_status, format_rows, linked_case_reports, project_case_runs,
-    requirement_variant_index, service_codes, uds_step_text, validate_case_edit, validate_engineering_data,
+    CASE_FIELDS, catalog_label, AUTOMATION_MODES, FORMAL_REVIEWERS, PROJECTS, READY_FOR_REVIEW, REVIEW_DECISIONS,
+    TESTING_METHODS,
+    SECURITY_SAFETY_RELEVANCE, TEST_CATEGORIES, TEST_PRIORITIES, TEST_STATES, TOPIC_ENTRY_GROUPS,
+    all_reviews_complete, apply_case_edit,
+    case_component, case_content_locked, case_display_id,
+    case_in_project, case_projects, case_state_choices, did_in_project, did_supports_service,
+    format_rows, linked_cases,
+    requirement_variant_index, service_codes, validate_case_edit, validate_engineering_data,
 )
-from .icons import ACCENT, TEST_RESULT_COLORS, action_button, action_icon, test_result_icon
+from .icons import ACCENT, TEST_RESULT_COLORS, test_result_icon, action_button, action_icon
 from .requirement_cells import CheckRangeTable
 from .model import WORKING_PROJECT_PATH, atomic_write, validate_released_catalog_formats
 from .requirement_cells import WrappedRequirementDelegate
 
-CASE_RESULT_COLUMN = 6
 STEP_ACTION_COLUMN = 1
 STEP_EXPECTED_COLUMN = 2
 STEP_CHECK_COLUMN = 3
-SIMLINK_VERDICTS = {"Passed": "Pass", "Failed": "Fail", "Error": "Inconclusive", "Cancelled": "Inconclusive"}
 CASE_STATE_ICONS = {
     "New": ("plus", "#72B9F2"),
     "In Work": ("pencil", "#F2BA62"),
@@ -50,8 +50,15 @@ CASE_STATE_ICONS = {
     "Approved": ("clipboard-check", "#75F18A"),
     "Obsolete": ("archive", "#A1AAB5"),
 }
+RESULT_LABELS = {None: "Not executed", "Pass": "Passed", "Fail": "Failed",
+                 "Blocked": "Blocked", "Inconclusive": "Inconclusive"}
+SIMLINK_VERDICTS = {"Passed": "Pass", "Failed": "Fail", "Error": "Inconclusive", "Cancelled": "Inconclusive"}
+CASE_RESULT_COLUMN = 6
+CASE_BUILD_COLUMN = 7
+
 CASE_ATTRIBUTE_FIELDS = (
-    ("automation_classification", "Automation", ("Auto-detect", *AUTOMATION_MODES)),
+    ("testing_method", "Testing method", TESTING_METHODS),
+    ("automation_classification", "Automation", AUTOMATION_MODES),
     ("priority", "Priority", TEST_PRIORITIES),
     ("category", "Category", TEST_CATEGORIES),
     ("security_safety_relevance", "Security/Safety relevant", ("From category", *SECURITY_SAFETY_RELEVANCE)),
@@ -141,9 +148,9 @@ def _edit(owner, title, fields, on_save, extra=None, form_tab=None):
             widget = QPlainTextEdit(value)
             if not single_text:
                 widget.setMaximumHeight(95)
-        elif kind == "verdict" or isinstance(kind, tuple):
+        elif isinstance(kind, tuple):
             widget = QComboBox()
-            widget.addItems(VERDICTS if kind == "verdict" else kind)
+            widget.addItems(kind)
             widget.setCurrentText(value)
         else:
             widget = QLineEdit(value)
@@ -203,36 +210,15 @@ def _edit(owner, title, fields, on_save, extra=None, form_tab=None):
     dialog.exec()
 
 
-STEP_ACTIONS = {"uds": "Send UDS and check response", "wait": "Wait",
-                "native": "Run ECU host tests", "operator": "Operator checkpoint"}
-
-
-def _step_cells(step):
-    action = step.get("action")
-    if action == "uds":
-        return f"{step['title']}\nSend {step['request']}", step["expected"]
-    if action == "wait":
-        return f"{step['title']}\nWait {step['duration_ms']:,} ms", "Wait completes."
-    if action == "native":
-        return step["title"], "The selected ECU host-test runner exits successfully."
-    if action == "operator":
-        return step["title"], "Operator confirms completion."
-    return step["title"], step["expected"]
-
-
 def _step_summaries(steps):
-    rows = [_step_cells(step) for step in steps]
-    return tuple("\n".join(f"{number}. {text}" for number, text in enumerate(column, 1))
-                 for column in zip(*rows))
+    return tuple("\n".join(f"{number}. {step[field]}" for number, step in enumerate(steps, 1))
+                 for field in ("title", "expected"))
 
 
 def _written_steps(case):
     if "procedure_steps" in case:
         return case["procedure_steps"]
-    summary = case["steps"], case["expected"]
-    if case["steps"] and summary != _step_summaries(case.get("automation_steps", [])):
-        return [{"title": summary[0], "expected": summary[1]}]
-    return []
+    return [{"title": case["steps"], "expected": case["expected"]}]
 
 
 def _steps_table():
@@ -251,15 +237,7 @@ def _steps_table():
 def _fill_steps(table, steps, *, read_only=False):
     table.setRowCount(0)
     for number, step in enumerate(steps, 1):
-        action, expected = (
-            uds_step_text(step["request"], step["expected"])
-            if step.get("action") == "uds" else _step_cells(step)
-        )
-        _append(table, (number, action, format_response_pattern(expected)))
-        if step.get("action") == "uds":
-            table.item(number - 1, STEP_ACTION_COLUMN).setToolTip(step["title"])
-        elif step.get("action") in ("wait", "operator"):
-            table.item(number - 1, STEP_EXPECTED_COLUMN).setToolTip("This result is determined by the automated action.")
+        _append(table, (number, step["title"], step["expected"]))
         checkbox = QTableWidgetItem()
         checkbox.setFlags(Qt.ItemFlag.NoItemFlags if read_only
                           else Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
@@ -360,16 +338,15 @@ def _section(layout, title, widget, stretch=0):
 
 
 class TestStepsEditor(QWidget):
-    def __init__(self, steps, *, automated=False, on_change=None):
+    def __init__(self, steps, *, on_change=None):
         super().__init__()
-        self.automated = automated
         self.on_change = on_change
         self.allow_empty = True
         self.read_only = False
         self.steps = copy.deepcopy(steps)
         layout = QVBoxLayout(self)
         self.table = _steps_table()
-        self.table.setAccessibleName("Automated steps" if automated else "Written test steps")
+        self.table.setAccessibleName("Test steps")
         layout.addWidget(self.table)
         toolbar = QHBoxLayout()
         self.add_button = QPushButton("Add step")
@@ -393,12 +370,10 @@ class TestStepsEditor(QWidget):
             self.table.horizontalHeader().sectionResized.connect(lambda *_: _fit_step_rows(self.table))
         self.refresh(0)
 
-    def load_steps(self, steps, *, automated, allow_empty, read_only=False):
+    def load_steps(self, steps, *, allow_empty, read_only=False):
         self.steps = copy.deepcopy(steps)
-        self.automated = automated
         self.allow_empty = allow_empty
         self.read_only = read_only
-        self.table.setAccessibleName("Automated steps" if automated else "Written test steps")
         self.refresh(max(0, self.table.currentRow()))
 
     def refresh(self, row, checked_rows=()):
@@ -468,7 +443,7 @@ class TestStepsEditor(QWidget):
         if self.on_change is None:
             self.steps = steps
         else:
-            self.on_change(self.automated, steps)
+            self.on_change(steps)
         self.refresh(row, checked_rows)
 
     def _open_step(self, row, column):
@@ -478,13 +453,7 @@ class TestStepsEditor(QWidget):
             self.edit_step(row=row, field="expected")
 
     def _apply_step(self, row, step):
-        if self.automated:
-            validate_steps([step])
         self._apply_steps(self.steps[:row] + [step] + self.steps[row + 1:], row)
-
-    @staticmethod
-    def _expected_payload(value):
-        return " ".join(token if token.startswith("$") else token.upper() for token in value.split())
 
     def edit_step(self, new=False, *, row=None, field=None):
         if self.read_only:
@@ -496,137 +465,57 @@ class TestStepsEditor(QWidget):
             if len(rows) != 1:
                 return
             row = rows[0]
-        if not self.automated:
-            step = {"title": "", "expected": ""} if new else self.steps[row]
+        step = {"title": "", "expected": ""} if new else self.steps[row]
 
-            def save(values):
-                updated = dict(step, **values)
-                if not all(updated.values()):
-                    raise ValueError("Enter a test step and its expected result.")
-                self._apply_step(row, updated)
+        def save(values):
+            updated = dict(step, **values)
+            if not all(updated.values()):
+                raise ValueError("Enter a test step and its expected result.")
+            self._apply_step(row, updated)
 
-            fields = [("title", "Test step", step["title"], "multiline"),
-                      ("expected", "Expected result", step["expected"], "multiline")]
-            if field is None:
-                _edit(self, "Test step", fields, save)
-            else:
-                selected_field = next(item for item in fields if item[0] == field)
-                _edit(self, f"Edit {selected_field[1].lower()}", [selected_field], save)
-            return
-        step = {"action": "uds", "title": ""} if new else self.steps[row]
-        if field == "expected":
-            if step["action"] != "uds":
-                return
-
-            def save_response(values):
-                self._apply_step(row, dict(step, expected=self._expected_payload(values["expected"])))
-
-            _edit(self, "Edit expected response",
-                  [("expected", "Expected UDS response", step["expected"], "")], save_response)
-            return
-        keep_expected = not new and step["action"] == "uds"
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Automated step")
-        dialog.resize(520, 240)
-        form = QFormLayout(dialog)
-        action = QComboBox()
-        for identifier, label in STEP_ACTIONS.items():
-            action.addItem(label, identifier)
-        action.setCurrentIndex(action.findData(step["action"]))
-        title = QLineEdit(step["title"])
-        request = QLineEdit(step.get("request", ""))
-        request.setPlaceholderText("22 F1 86")
-        expected = QLineEdit(step.get("expected", ""))
-        expected.setPlaceholderText("62 F1 86 01")
-        expected.setToolTip("Enter complete UDS bytes, $XX for an unchecked byte, $name for a run-time byte, "
-                            "or No response for a suppress-positive "
-                            f"request. For 22 F1 51, use {F151_BUILD_RESPONSE} to check the selected software build. "
-                            "For 22 F1 90, use 62 F1 90 followed by seventeen $XX tokens to check only response length "
-                            "and headers. Use 62 F1 90 $capture_vin to save the VIN and 62 F1 90 $stored_vin to compare it.")
-        duration = QSpinBox()
-        duration.setRange(1, MAX_WAIT_MS)
-        duration.setValue(step.get("duration_ms", 1000))
-        form.addRow("Action", action)
-        form.addRow("Step / instruction", title)
-        form.addRow("UDS request (hex)", request)
-        form.addRow("Expected UDS response", expected)
-        form.addRow("Duration (ms)", duration)
-        error = QLabel()
-        error.setWordWrap(True)
-        form.addRow(error)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        form.addRow(buttons)
-
-        def show_parameters():
-            selected = action.currentData()
-            form.setRowVisible(request, selected == "uds")
-            form.setRowVisible(expected, selected == "uds" and not keep_expected)
-            form.setRowVisible(duration, selected == "wait")
-
-        def save_step():
-            selected = action.currentData()
-            updated = {"action": selected, "title": title.text().strip()}
-            if selected == "uds":
-                updated.update(request=" ".join(request.text().split()).upper(),
-                               expected=step["expected"] if keep_expected else self._expected_payload(expected.text()))
-            if selected == "wait":
-                updated["duration_ms"] = duration.value()
-            try:
-                self._apply_step(row, updated)
-            except ValueError as exc:
-                error.setText(str(exc))
-                return
-            dialog.accept()
-
-        action.currentIndexChanged.connect(show_parameters)
-        buttons.accepted.connect(save_step)
-        buttons.rejected.connect(dialog.reject)
-        show_parameters()
-        dialog.exec()
+        fields = [("title", "Test step", step["title"], "multiline"),
+                  ("expected", "Expected result", step["expected"], "multiline")]
+        if field is None:
+            _edit(self, "Test step", fields, save)
+        else:
+            selected_field = next(item for item in fields if item[0] == field)
+            _edit(self, f"Edit {selected_field[1].lower()}", [selected_field], save)
 
 
 class EngineeringWorkspace:
     def __init__(self, window):
         self.window = window
-        self._opening_simlink = False
         self._run_project_path = None
+        self._simlink_results = {}
         self._run_watcher = QFileSystemWatcher(window)
         self._run_refresh = QTimer(window)
         self._run_refresh.setSingleShot(True)
-        self._run_refresh.setInterval(75)
+        self._run_refresh.setInterval(100)
         self._run_refresh.timeout.connect(self._simlink_results_changed)
         self._run_watcher.directoryChanged.connect(lambda _: self._run_refresh.start())
-        self._simlink_results = {}
         self.case_draft = None
         self.tests = QWidget()
         layout = QHBoxLayout(self.tests)
         self.test_pages = QStackedWidget()
         columns = (
             ("ID", ()), ("Name", ()), ("State", TEST_STATES),
-            ("Automation", AUTOMATION_MODES),
-            ("Priority", TEST_PRIORITIES), ("Category", TEST_CATEGORIES),
-            ("Last result", tuple(TEST_RESULT_LABELS[verdict] for verdict in (None, *VERDICTS))),
-            ("Last build", ()),
+            ("Automation", AUTOMATION_MODES), ("Priority", TEST_PRIORITIES), ("Category", TEST_CATEGORIES),
+            ("Last result", tuple(RESULT_LABELS.values())), ("Last build", ()),
         )
         self.case_table = _table(tuple(label for label, _ in columns), check_column=0)
         header = self.case_table.horizontalHeader()
         self.case_table.verticalHeader().hide()
+        header.setStretchLastSection(False)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(CASE_RESULT_COLUMN, QHeaderView.ResizeMode.Fixed)
-        result_header = self.case_table.horizontalHeaderItem(CASE_RESULT_COLUMN)
-        result_header.setText("")
-        result_header.setIcon(action_icon("clipboard-check"))
-        result_header.setToolTip("Last result")
-        result_header.setData(Qt.ItemDataRole.AccessibleTextRole, "Last result")
+        header.setMinimumSectionSize(48)
+        self.case_table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         header.setStyleSheet("""
             QHeaderView::section { padding-left: 8px; padding-right: 8px; }
             QHeaderView::section:first { padding-left: 30px; }
             QHeaderView::section:last { padding-right: 32px; }
         """)
-        for column, width in enumerate((76, 0, 132, 134, 104, 132, 36, 150)):
-            if width:
-                self.case_table.setColumnWidth(column, width)
+        for column, width in enumerate((76, 300, 132, 130, 104, 132, 94, 132)):
+            self.case_table.setColumnWidth(column, width)
         self.case_table.cellDoubleClicked.connect(lambda *_: self.show_case_details())
         self.case_select_all = QCheckBox(header.viewport())
         self.case_select_all.setAccessibleName("Select all visible test cases")
@@ -693,9 +582,6 @@ class EngineeringWorkspace:
         for caption, icon, description, handler in (
             ("Add test case", "test-pipe", "Write a test specification and link it to requirements.", self.add_case),
             ("Delete test cases", "trash", "Delete checked cases, or the selected case if none are checked.", self.delete_cases),
-            ("Open in Simlink", "file-export", "Load the selected case directly in Simlink Automated Tests.", self.open_in_simlink),
-            ("Export test script", "file-export", "Save a portable copy of the selected case's automated steps.", self.export_test_script),
-            ("Record run", "clipboard-check", "Log a verdict, build, and evidence from a completed or blocked test run.", self.record_run),
         ):
             button = action_button(caption, icon, description)
             button.clicked.connect(handler)
@@ -722,7 +608,7 @@ class EngineeringWorkspace:
             ("Add definition", "binary", "Describe the request and response bytes for a DID.",
              lambda: self.edit_definition(new=True)),
             ("Edit definition", "pencil", "Change the selected definition's fields, encodings, or ECU variants.", self.edit_definition),
-            ("Publish catalog", "database-export", "Write the versioned catalog JSON for Simlink.", self.publish),
+            ("Publish catalog", "database-export", "Write the versioned diagnostic catalog JSON.", self.publish),
         ):
             button = action_button(text, icon, description)
             button.clicked.connect(handler)
@@ -782,12 +668,6 @@ class EngineeringWorkspace:
         self.case_back_button.setAccessibleName("Back to test cases")
         self.case_back_button.setToolTip("Back to test cases")
         self.case_back_button.clicked.connect(self.show_case_list)
-        self.case_simlink_button = action_button(
-            "Open in Simlink", "file-export", "Load this case directly in Simlink Automated Tests."
-        )
-        self.case_simlink_button.clicked.connect(self.open_in_simlink)
-        record_run = action_button("Record run", "clipboard-check", "Record a result and its evidence.")
-        record_run.clicked.connect(self.record_run)
         self.case_id = _text_label()
         self.case_id.setWordWrap(False)
         self.case_id.setAccessibleName("Test case ID, read-only")
@@ -801,7 +681,7 @@ class EngineeringWorkspace:
         heading.addWidget(separator, 0, Qt.AlignmentFlag.AlignTop)
         heading.addWidget(self.case_title, 0, Qt.AlignmentFlag.AlignTop)
         heading.addStretch(1)
-        for button in (self.case_simlink_button, record_run, self.case_save_button, self.case_cancel_button):
+        for button in (self.case_save_button, self.case_cancel_button):
             heading.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(heading)
 
@@ -887,15 +767,7 @@ class EngineeringWorkspace:
         self.case_postconditions.make_box_editable(postconditions_box)
         self.case_step_editor = TestStepsEditor([], on_change=self._change_case_steps)
         self.case_steps = self.case_step_editor.table
-        self.add_other_step = QPushButton()
-        self.add_other_step.clicked.connect(lambda: self.case_secondary_editor.edit_step(new=True))
-        self.case_step_editor.layout().addWidget(self.add_other_step, 0, Qt.AlignmentFlag.AlignLeft)
         self.case_steps_tab, _ = self._add_case_section("Test steps", self.case_step_editor)
-        self.case_secondary_editor = TestStepsEditor([], on_change=self._change_case_steps)
-        self.case_secondary_steps = self.case_secondary_editor.table
-        self.case_secondary_tab, self.case_secondary_box = self._add_case_section(
-            "Written procedure", self.case_secondary_editor
-        )
         review_panel = QWidget()
         review_layout = QVBoxLayout(review_panel)
         review_layout.setContentsMargins(0, 0, 0, 0)
@@ -919,8 +791,9 @@ class EngineeringWorkspace:
         self.case_review_comments = QVBoxLayout()
         review_layout.addLayout(self.case_review_comments)
         self.case_review_tab, _ = self._add_case_section("Formal review", review_panel)
-        self.case_history = _text_label()
-        self._add_case_section("Execution history", self.case_history)
+        self.case_history = QPlainTextEdit()
+        self.case_history.setReadOnly(True)
+        self._add_case_section("Execution record", self.case_history)
         layout.addWidget(self.case_sections, 1)
         self.test_pages.addWidget(self.case_page)
 
@@ -928,10 +801,8 @@ class EngineeringWorkspace:
         editor = QComboBox()
         editor.setAccessibleName(label)
         editor.setMaximumWidth(320)
-        if field == "automation_classification":
-            editor.setToolTip("Classify the case in SpecLink. This setting does not edit the test steps.")
         for index, choice in enumerate(choices):
-            inherited = index == 0 and field in ("automation_classification", "security_safety_relevance")
+            inherited = index == 0 and field == "security_safety_relevance"
             editor.addItem(choice, None if inherited else choice)
         editor.activated.connect(lambda _index: self._change_case_attribute(field))
         self.case_attribute_editors[field] = editor
@@ -991,9 +862,10 @@ class EngineeringWorkspace:
         column = self.case_table.columnCount() - 1
         edge = header.sectionViewportPosition(column) + header.sectionSize(column)
         button = self.case_filter_button
-        left = edge - button.width() - 5
+        right = min(edge, header.viewport().width())
+        left = right - button.width() - 8
         button.move(left, (header.viewport().height() - button.height()) // 2)
-        button.setVisible(left >= 0 and edge <= header.viewport().width())
+        button.setVisible(left >= 0)
 
     def _visible_case_ids(self):
         return [self.case_table.item(row, 0) for row in range(self.case_table.rowCount())
@@ -1037,8 +909,7 @@ class EngineeringWorkspace:
             if isinstance(editor, QLineEdit) and editor.text().strip()
         ]
         exact_filters = [
-            (column, Qt.ItemDataRole.AccessibleTextRole if column == CASE_RESULT_COLUMN
-             else Qt.ItemDataRole.DisplayRole, editor.currentData())
+            (column, editor.currentData())
             for column, editor in enumerate(self.case_filters)
             if isinstance(editor, QComboBox) and editor.currentData()
         ]
@@ -1054,8 +925,10 @@ class EngineeringWorkspace:
             matches = (applicable_case
                        and all(query in self.case_table.item(row, column).text().casefold()
                                for column, query in text_filters)
-                       and all(value == self.case_table.item(row, column).data(role)
-                               for column, role, value in exact_filters))
+                       and all(value == self.case_table.item(row, column).data(
+                           Qt.ItemDataRole.AccessibleTextRole if column == CASE_RESULT_COLUMN else Qt.ItemDataRole.DisplayRole
+                       )
+                               for column, value in exact_filters))
             self.case_table.setRowHidden(row, not matches)
             visible += int(matches)
             applicable += int(applicable_case)
@@ -1143,9 +1016,10 @@ class EngineeringWorkspace:
         }
         self.case_table.setRowCount(0)
         for case in self.project.get("test_cases", []):
-            # Keep the original indices so edits and run recording target the same case.
+            # Keep row indices aligned with the project's case order.
             _append(self.case_table, (case_display_id(case["id"]), case["title"], case.get("state", TEST_STATES[0]),
-                                      automation_status(case), case.get("priority", TEST_PRIORITIES[0]),
+                                      case.get("automation_classification", AUTOMATION_MODES[0]),
+                                      case.get("priority", TEST_PRIORITIES[0]),
                                       case.get("category", TEST_CATEGORIES[0]), "", ""))
             row = self.case_table.rowCount() - 1
             id_item = self.case_table.item(row, 0)
@@ -1192,7 +1066,7 @@ class EngineeringWorkspace:
 
     def _read_simlink_results(self):
         path = self._run_project_path
-        if path is None:
+        if path is None or read_results is None:
             return {}
         directory = result_directory(path)
         if directory.is_dir() and str(directory) not in self._run_watcher.directories():
@@ -1202,11 +1076,13 @@ class EngineeringWorkspace:
             script = evidence["script"]
             specification = script["case"]
             key = (script["project"], specification["id"])
+            html_path = evidence_path.with_suffix(".html")
             report = {"timestamp": evidence["finished_at"], "build": evidence["environment"],
                       "verdict": SIMLINK_VERDICTS[evidence["verdict"]], "actual": evidence["detail"],
-                      "evidence": str(evidence_path), "catalog": script["catalog"],
+                      "evidence": str(html_path if html_path.is_file() else evidence_path), "catalog": script["catalog"],
                       "specification": specification, "project": script["project"]}
-            grouped.setdefault(key, []).append((script_specification(script), report))
+            report["steps"] = evidence["steps"]
+            grouped.setdefault(key, []).append(report)
         return grouped
 
     def _simlink_results_changed(self):
@@ -1230,55 +1106,61 @@ class EngineeringWorkspace:
         self.window.communication.refresh_linked_test_results()
         self.window.diagnostic_services.refresh_linked_test_results()
 
-    def _update_case_result(self, row, case):
-        runs = self.project_runs(case, include_previous=True)
-        last = runs[-1] if runs else None
-        verdict = last["verdict"] if last else None
-        result = self.case_table.item(row, CASE_RESULT_COLUMN)
-        label = TEST_RESULT_LABELS[verdict]
-        tooltip = label
-        if last is not None and last["specification"]["revision"] != case["revision"]:
-            tooltip = f"{label} on case r{last['specification']['revision']} (current r{case['revision']})"
-        result.setIcon(test_result_icon(verdict))
-        result.setToolTip(tooltip)
-        result.setData(Qt.ItemDataRole.AccessibleTextRole, label)
-        build = self.case_table.item(row, 7)
-        build.setText(last["build"] if last else "")
-        build.setToolTip(build.text())
-
     def project_runs(self, case, *, include_previous=False):
         project = self.window.selected_project
-        runs = project_case_runs(case, project)
-        results = self._simlink_results.get((project, case["id"]), ())
-        if not results:
-            return runs
-        scripts = []
-        snapshots = [(self.project, case)]
-        if include_previous:
-            saved_snapshots = [self.window.baseline, *self.project.get("history", [])]
-            snapshots.extend((snapshot, previous) for snapshot in saved_snapshots
-                             for previous in snapshot.get("test_cases", []) if previous["id"] == case["id"])
-        for snapshot, specification in snapshots:
-            try:
-                scripts.append(build_test_script(snapshot, specification, project))
-            except ValueError:
-                continue
-        automatic = [report for script, report in results if script in scripts]
-        return sorted([*runs, *automatic], key=lambda run: run.get("timestamp", "")) if automatic else runs
+        runs = [run for run in case.get("runs", [])
+                if run.get("project", project if run["specification"].get("project_variants") == [project]
+                           else None) == project]
+        for report in self._simlink_results.get((project, case["id"]), ()):
+            if include_previous or (
+                report["catalog"] == catalog_label(self.project)
+                and all(report["specification"][field] == case[field] for field in CASE_FIELDS)
+            ):
+                runs.append(report)
+        if not include_previous:
+            runs = [run for run in runs if run["specification"]["revision"] == case["revision"]]
+        return sorted(runs, key=lambda run: run["timestamp"])
+
+    def _update_case_result(self, row, case):
+        runs = self.project_runs(case, include_previous=True)
+        verdict = runs[-1]["verdict"] if runs else None
+        item = self.case_table.item(row, CASE_RESULT_COLUMN)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, RESULT_LABELS[verdict])
+        self.case_table.item(row, CASE_BUILD_COLUMN).setText(runs[-1]["build"] if runs else "")
+        item.setIcon(test_result_icon(verdict))
+        if runs:
+            item.setToolTip(f'{RESULT_LABELS[verdict]} | {runs[-1]["build"]} | '
+                            f'Case r{runs[-1]["specification"]["revision"]}')
+        else:
+            item.setToolTip(RESULT_LABELS[verdict])
+
+    def _render_case_history(self, case):
+        records = []
+        for run in reversed(self.project_runs(case, include_previous=True)):
+            lines = [f'{run["build"]} | {RESULT_LABELS[run["verdict"]]} | {run["timestamp"]}',
+                     f'Case r{run["specification"]["revision"]} | Catalog {run["catalog"]}',
+                     run["actual"], f'Evidence file  {run["evidence"]}']
+            for number, step in enumerate(run.get("steps", []), 1):
+                lines.append(f'{number}. {step.get("title", "")} | {step.get("status", "")}')
+                for field in ("request", "expected", "actual", "detail"):
+                    if step.get(field):
+                        lines.append(f'    {field.capitalize()}  {step[field]}')
+            records.append("\n".join(lines))
+        self.case_history.setPlainText("\n\n".join(records) or "No executions recorded for this ECU.")
 
     def linked_case_anchors(self, requirement_id, *, include_obsolete=False):
         anchors = []
-        for case, report in linked_case_reports(self.project, self.window.selected_project, requirement_id,
-                                                runs_for_case=self.project_runs, include_obsolete=include_obsolete):
+        for case in linked_cases(self.project, self.window.selected_project, requirement_id,
+                                 include_obsolete=include_obsolete):
             case_id = case["id"]
-            verdict = report["verdict"] if report else None
+            runs = [run for run in self.project_runs(case) if requirement_id in run["specification"]["requirements"]]
+            verdict = runs[-1]["verdict"] if runs else None
             url = QUrl()
             url.setScheme("speclink-test")
             url.setPath("/" + case_id)
             state = " (Obsolete)" if case.get("state") == "Obsolete" else ""
             anchors.append(f'<a href="{escape(url.toString(), quote=True)}" style="color:{TEST_RESULT_COLORS[verdict]}" '
-                           f'title="{TEST_RESULT_LABELS[verdict]}">'
-                           f'{escape(case_display_id(case_id))}: {escape(case["title"])}{state}</a>')
+                           f'title="{RESULT_LABELS[verdict]}">{escape(case_display_id(case_id))}: {escape(case["title"])}{state}</a>')
         return anchors
 
     def _replace(self, key, value):
@@ -1349,9 +1231,6 @@ class EngineeringWorkspace:
         self.case_title.setText(case["title"])
         for label in (self.case_title, self.case_description, self.case_preconditions, self.case_postconditions):
             label.set_editable(not locked)
-        self.case_attribute_editors["automation_classification"].setItemText(
-            0, f"Auto-detect ({detected_automation_status(case)})"
-        )
         category = case.get("category")
         inferred_relevance = category if category in SECURITY_SAFETY_RELEVANCE else "Not relevant"
         self.case_attribute_editors["security_safety_relevance"].setItemText(
@@ -1412,21 +1291,8 @@ class EngineeringWorkspace:
             _append(self.case_requirements, ("", "No linked requirements."))
         self._fit_case_requirement_rows()
 
-        automated = case.get("automation_steps", [])
         written = _written_steps(case)
-        main_automated = bool(automated and "procedure_steps" not in case)
-        main_steps, other_steps = (automated, written) if main_automated else (written, automated)
-        self.case_step_editor.load_steps(main_steps, automated=main_automated, allow_empty=bool(other_steps),
-                                         read_only=locked)
-        self.case_secondary_editor.load_steps(other_steps, automated=not main_automated, allow_empty=True,
-                                              read_only=locked)
-        self.case_sections.setTabVisible(self.case_secondary_tab, bool(automated and written))
-        title = "Written procedure" if main_automated else "Automated steps"
-        self.case_sections.setTabText(self.case_secondary_tab, title)
-        self.case_secondary_box.setTitle(title)
-        self.add_other_step.setText("Add written step" if main_automated else "Add automated step")
-        self.add_other_step.setVisible(not other_steps)
-        self.add_other_step.setEnabled(not locked)
+        self.case_step_editor.load_steps(written, allow_empty=False, read_only=locked)
 
         self._render_case_review(case)
         self._render_case_history(case)
@@ -1513,16 +1379,6 @@ class EngineeringWorkspace:
 
         _edit(self.window, "Add review comment", [("comment", "Requested changes", "", "multiline")], save)
 
-    def _render_case_history(self, case):
-        lines = []
-        runs = self.project_runs(case, include_previous=True)
-        for run in reversed(runs):
-            lines.extend([f"{run['timestamp']}  |  {run['verdict']}  |  Build {run['build']}",
-                          f"Case r{run['specification']['revision']}  |  Catalog  {run['catalog']}",
-                          f"Actual result: {run['actual']}", f"Evidence: {run['evidence']}",
-                          f"Recorded expectation: {run['specification']['expected']}", ""])
-        self.case_history.setText("\n".join(lines).strip() or "No runs recorded.")
-
     def _change_case_attribute(self, field):
         case = self.case_draft or self.selected_case()
         if case is None:
@@ -1538,7 +1394,7 @@ class EngineeringWorkspace:
         if value == case.get(field, default):
             return
         updated = dict(case)
-        if value == default:
+        if value == default and field != "testing_method":
             updated.pop(field, None)
         else:
             updated[field] = value
@@ -1688,31 +1544,17 @@ class EngineeringWorkspace:
                    if self.case_requirements.item(index, 2).checkState() == Qt.CheckState.Checked}
         self._stage_case(dict(case, requirements=[link for link in case["requirements"] if link not in checked]))
 
-    def _change_case_steps(self, automated, steps):
+    def _change_case_steps(self, steps):
         case = self.case_draft or self.selected_case()
         if case is None:
             return
-        written = _written_steps(case) if automated else steps
-        automation = steps if automated else case.get("automation_steps", [])
-        if not (written or automation):
-            raise ValueError("Keep at least one written or automated test step.")
+        if not steps:
+            raise ValueError("Keep at least one written test step.")
         updated = dict(case)
-        if automation:
-            updated["automation_steps"] = automation
-        else:
-            updated.pop("automation_steps", None)
-        if not automated:
-            if written:
-                updated["procedure_steps"] = written
-            else:
-                updated.pop("procedure_steps", None)
-        if not automated or not written:
-            updated["steps"], updated["expected"] = _step_summaries(written or automation)
+        updated["procedure_steps"] = steps
+        updated["steps"], updated["expected"] = _step_summaries(steps)
         self._stage_case(updated)
-        tab = self.case_steps_tab
-        if steps and self.case_step_editor.automated != automated:
-            tab = self.case_secondary_tab
-        self.case_sections.setCurrentIndex(tab)
+        self.case_sections.setCurrentIndex(self.case_steps_tab)
 
     def _set_case_draft(self, draft):
         self.case_draft = draft
@@ -1821,7 +1663,7 @@ class EngineeringWorkspace:
                     default = defaults.get(field)
                     if value == case.get(field, default):
                         continue
-                    if value == default:
+                    if value == default and field != "testing_method":
                         proposed.pop(field, None)
                     else:
                         proposed[field] = value
@@ -1872,144 +1714,38 @@ class EngineeringWorkspace:
         while f"TC-{number:03d}" in used:
             number += 1
         case = {"id": f"TC-{number:03d}", "revision": 1, "title": "", "requirements": [],
-                "preconditions": "", "steps": "", "expected": "", "runs": []}
+                "preconditions": "", "steps": "", "expected": ""}
         fields = [("id", "Test ID", case_display_id(case["id"]), "readonly"),
                   ("title", "Name", case["title"], ""),
                   ("state", "State", TEST_STATES[0], "readonly"),
+                  ("testing_method", "Testing method", TESTING_METHODS[0], TESTING_METHODS),
+                  ("automation_classification", "Automation", AUTOMATION_MODES[0], AUTOMATION_MODES),
                   ("priority", "Priority", case.get("priority", TEST_PRIORITIES[0]), TEST_PRIORITIES),
                   ("category", "Category", case.get("category", TEST_CATEGORIES[0]), TEST_CATEGORIES),
                   ("description", "Test description", case.get("description", ""), "multiline"),
                   ("preconditions", "Preconditions", case["preconditions"], "multiline"),
                   ("postconditions", "Postconditions", case.get("postconditions", ""), "multiline")]
         written = TestStepsEditor([])
-        automation = TestStepsEditor([], automated=True)
         step_tabs = QTabWidget()
-        step_tabs.addTab(written, "Written steps")
-        step_tabs.addTab(automation, "Automated steps")
+        step_tabs.addTab(written, "Test steps")
 
         def save(values):
             values.pop("id", None)
             for key, default in (("description", ""), ("postconditions", ""), ("state", TEST_STATES[0]),
+                                 ("automation_classification", AUTOMATION_MODES[0]),
                                  ("priority", TEST_PRIORITIES[0]), ("category", TEST_CATEGORIES[0])):
                 if values[key] == default:
                     del values[key]
             updated = dict(case, **values)
             updated["project_variants"] = [self.window.selected_project]
-            if not (written.steps or automation.steps):
-                raise ValueError("Add at least one written or automated test step.")
-            updated["steps"], updated["expected"] = _step_summaries(written.steps or automation.steps)
-            if written.steps:
-                updated["procedure_steps"] = written.steps
-            if automation.steps:
-                updated["automation_steps"] = automation.steps
+            if not written.steps:
+                raise ValueError("Add at least one test step.")
+            updated["procedure_steps"] = written.steps
+            updated["steps"], updated["expected"] = _step_summaries(written.steps)
             self._replace("test_cases", [*cases, updated])
             self.open_cases([updated["id"]])
 
         _edit(self.window, "Add test case", fields, save, step_tabs, form_tab="Case details")
-
-    def open_in_simlink(self):
-        if self._opening_simlink or not self.require_case_resolution():
-            return
-        self.window.commit_table_editor()
-        case = self.selected_case()
-        if case is None:
-            return
-        try:
-            script = build_executable_test_script(self.project, case, self.window.selected_project)
-            project_path = self.window.path.resolve() if self.window.path is not None else None
-            if project_path is None:
-                raise ValueError("Save the SpecLink project before opening this case in Simlink.")
-            if notify_simlink(script, project_path=project_path):
-                self._simlink_opened(script)
-                return
-            directory = Path(__file__).resolve().parents[2] / "Simlink"
-            entry_point = directory / "main.py"
-            if not entry_point.is_file():
-                raise RuntimeError("Simlink is missing from the workspace.")
-            interpreter_dir = directory / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
-            interpreter = interpreter_dir / ("pythonw.exe" if sys.platform == "win32" else "python")
-            started, _ = QProcess.startDetached(str(interpreter) if interpreter.is_file() else sys.executable,
-                                               [str(entry_point)], str(directory))
-            if not started:
-                raise RuntimeError("Simlink could not be started.")
-        except (ValueError, RuntimeError) as error:
-            self.window.show_error(error)
-            return
-
-        self._opening_simlink = True
-        self.window.statusBar().showMessage("Starting Simlink…")
-        deadline = time.monotonic() + 10
-
-        def deliver():
-            try:
-                if notify_simlink(script, project_path=project_path):
-                    self._opening_simlink = False
-                    self._simlink_opened(script)
-                    return
-                if time.monotonic() < deadline:
-                    QTimer.singleShot(250, self.window, deliver)
-                    return
-                raise RuntimeError("Simlink did not open. Check the Simlink installation and try again.")
-            except RuntimeError as error:
-                self._opening_simlink = False
-                self.window.show_error(error)
-
-        QTimer.singleShot(250, self.window, deliver)
-
-    def _simlink_opened(self, script):
-        case = script["case"]
-        self.window.statusBar().showMessage(f"Opened {case_display_id(case['id'])} in Simlink.")
-
-    def export_test_script(self):
-        if not self.require_case_resolution():
-            return
-        self.window.commit_table_editor()
-        case = self.selected_case()
-        if case is None:
-            return
-        try:
-            script = build_executable_test_script(self.project, case, self.window.selected_project)
-        except ValueError as error:
-            self.window.show_error(error)
-            return
-        filename = f"{case['id']}.simlink-test.json"
-        name, _ = QFileDialog.getSaveFileName(self.window, "Export Simlink test script", filename,
-                                              "Simlink test script (*.simlink-test.json)")
-        if not name:
-            return
-        path = Path(name).resolve()
-        if path in ((self.window.path or WORKING_PROJECT_PATH).resolve(), WORKING_PROJECT_PATH.resolve()):
-            self.window.show_error(ValueError("Choose an export destination separate from the project JSON."))
-            return
-        try:
-            atomic_write(path, json.dumps(script, indent=2, ensure_ascii=False) + "\n")
-        except OSError as error:
-            self.window.show_error(error)
-            return
-        self.window.statusBar().showMessage(f"Exported {case_display_id(case['id'])} to {path.name}.")
-
-    def record_run(self):
-        if not self.require_case_resolution():
-            return
-        case = self.selected_case()
-        if case is None:
-            return
-        cases = copy.deepcopy(self.project["test_cases"])
-        index = next(i for i, item in enumerate(cases) if item["id"] == case["id"])
-        case = cases[index]
-        fields = [("build", "ECU build / environment", "", ""),
-                  ("catalog", "Catalog used (confirm revision)", catalog_label(self.project), ""),
-                  ("verdict", "Verdict", "Blocked", "verdict"),
-                  ("actual", "Actual result or blocker", "", "multiline"),
-                  ("evidence", "Evidence reference or note", "", "multiline")]
-
-        def save(values):
-            run = dict(values, timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                       specification=case_snapshot(case), project=self.window.selected_project)
-            updated = dict(case, runs=[*case["runs"], run])
-            self._replace("test_cases", [*cases[:index], updated, *cases[index + 1:]])
-
-        _edit(self.window, f"Record run for {case_display_id(case['id'])}", fields, save)
 
     def edit_definition(self, new=False):
         self.window.commit_table_editor()
@@ -2101,4 +1837,4 @@ class EngineeringWorkspace:
         except OSError as exc:
             self.window.show_error(exc)
             return
-        self.window.statusBar().showMessage(f"Published {path.name}. Load it from Simlink Diagnostics.")
+        self.window.statusBar().showMessage(f"Published {path.name}.")

@@ -1,0 +1,115 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-040",
+      "revision": 13,
+      "title": "SWRT_SENS_DIAG_SID10_SuppressedSessionChange_NoResponse",
+      "requirements": [
+        "155"
+      ],
+      "preconditions": "Use an isolated diagnostic bench with physical ISO-TP addressing. Disable periodic TesterPresent and other testers. Record all frames on both physical CAN IDs for the selected ECU, requests and responses, in one timestamped raw CAN trace for the entire sequence. Start with Default Session already active. The first test request is the suppressed Extended Session request.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $83\n2. Send a physically addressed UDS request:\n\n$22 $F1 $86\n3. Send a physically addressed UDS request:\n\n$10 $81\n4. Send a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. Expect no response.\n2. Expect positive response:\n\n$62 $F1 $86 $03\n3. Expect no response.\n4. Expect positive response:\n\n$62 $F1 $86 $01",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Select Extended Session with the positive response suppressed",
+          "request": "10 83",
+          "expected": "No response"
+        },
+        {
+          "action": "uds",
+          "title": "Observe active Extended Session",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 03"
+        },
+        {
+          "action": "uds",
+          "title": "Select Default Session with the positive response suppressed",
+          "request": "10 81",
+          "expected": "No response"
+        },
+        {
+          "action": "uds",
+          "title": "Observe active Default Session",
+          "request": "22 F1 86",
+          "expected": "62 F1 86 01"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:10:06.137924+00:00",
+  "finished_at": "2026-12-12T14:10:08.315917+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Select Extended Session with the positive response suppressed",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:06.137924+00:00",
+      "finished_at": "2026-12-12T14:10:07.147025+00:00",
+      "request": "10 83",
+      "expected": "No response",
+      "actual": "No response",
+      "detail": "No reply observed. Positive response suppression was requested."
+    },
+    {
+      "number": 2,
+      "title": "Observe active Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:07.147025+00:00",
+      "finished_at": "2026-12-12T14:10:07.214539+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 03",
+      "actual": "62 F1 86 03",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Select Default Session with the positive response suppressed",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:07.214539+00:00",
+      "finished_at": "2026-12-12T14:10:08.265104+00:00",
+      "request": "10 81",
+      "expected": "No response",
+      "actual": "No response",
+      "detail": "No reply observed. Positive response suppression was requested."
+    },
+    {
+      "number": 4,
+      "title": "Observe active Default Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:08.265104+00:00",
+      "finished_at": "2026-12-12T14:10:08.315917+00:00",
+      "request": "22 F1 86",
+      "expected": "62 F1 86 01",
+      "actual": "62 F1 86 01",
+      "detail": "DCM120 response received."
+    }
+  ]
+}

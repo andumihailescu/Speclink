@@ -1,0 +1,56 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-056",
+      "revision": 8,
+      "title": "SWRT_SENS_DIAG_SID11_HardResetInForwardAndReverse_NRC22",
+      "requirements": [
+        "149"
+      ],
+      "preconditions": "Use the approved isolated DCM120 bench with propulsion physically disconnected, CAN capture, one diagnostic tester and periodic TesterPresent disabled. Run the complete written procedure once in Forward and once in Reverse. Start a fresh Extended Session in each run, keep the diagnostic channel available, and identify the drive mode in each trace.",
+      "steps": "1. Select the drive mode for this run. Before sending the Extended Session request, use read-only debugger inspection on the isolated DCM120 bench to record DriveController::currentMode and transitionPhase. Resume normal execution before starting the timer. Do not send further drive-mode commands until the final F186 response is captured.\n2. Start timing when transmitting the Extended Session request.\n\nSend a physically addressed UDS request:\n\n$10 $03\n3. Check the initial session.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86\n4. Send a physically addressed UDS request:\n\n$11 $01\n5. Read F186 immediately after the negative response.\n\nSend a physically addressed UDS request:\n\n$22 $F1 $86",
+      "expected": "1. DCM120 reports Forward for the first run and Reverse for the second, and transitionPhase is None before each timed check. Record the observed mode with each CAN trace. A mode command or its acknowledgement alone is insufficient. If the applied mode cannot be verified, record the run as inconclusive.\n2. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n3. Expect positive response:\n\n$62 $F1 $86 $03\n4. Expect negative response:\n\n$7F $11 $22\n5. Expect positive response:\n\n$62 $F1 $86 $03\n\nCapture the response before 5.1 s from the Extended Session request for this run.",
+      "project_variants": [
+        "DCM120"
+      ],
+      "automation_steps": [
+        {
+          "action": "operator",
+          "title": "Verify the applied drive mode and perform the written CAN checks in Forward and Reverse. Attach both mode observations and timestamped CAN traces."
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:11:32.232262+00:00",
+  "finished_at": "2026-12-12T14:11:34.599322+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Verify the applied drive mode and perform the written CAN checks in Forward and Reverse. Attach both mode observations and timestamped CAN traces.",
+      "action": "operator",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:11:32.232262+00:00",
+      "finished_at": "2026-12-12T14:11:34.599322+00:00",
+      "request": null,
+      "expected": null,
+      "actual": null,
+      "detail": "Operator confirmed completion."
+    }
+  ]
+}

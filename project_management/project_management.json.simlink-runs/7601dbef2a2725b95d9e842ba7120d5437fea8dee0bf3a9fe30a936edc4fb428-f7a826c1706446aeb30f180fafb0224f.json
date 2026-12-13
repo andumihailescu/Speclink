@@ -1,0 +1,137 @@
+{
+  "format": "simlink-test-evidence",
+  "schema_version": 1,
+  "script": {
+    "format": "speclink-simlink-test",
+    "schema_version": 1,
+    "project": "DCM120",
+    "catalog": "tt02-diagnostics r4",
+    "case": {
+      "id": "TC-046",
+      "revision": 4,
+      "title": "SWRT_SENS_DIAG_SID2E_DIDF190_WriteReadback_PositiveResponse",
+      "requirements": [
+        "161",
+        "22",
+        "64",
+        "66",
+        "68"
+      ],
+      "preconditions": "Use the selected ECU on an authorized isolated diagnostic bench with physical ISO-TP addressing. Start with the ECU freshly initialized at the locked security level. Send no SecurityAccess requests and complete the sequence before S3 expiry. For DCM120, confirm propulsion is isolated, Neutral is settled, and the ESC button sequence is idle.",
+      "steps": "1. Send a physically addressed UDS request:\n\n$10 $03\n2. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n3. Send a physically addressed UDS request:\n\n$22 $F1 $90\n4. Send a physically addressed UDS request:\n\n$2E $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $39\n5. Send a physically addressed UDS request:\n\n$22 $F1 $90",
+      "expected": "1. Expect positive response:\n\n$50 $03 $00 $32 $01 $F4\n2. Expect positive response:\n\n$6E $F1 $90\n3. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $38\n4. Expect positive response:\n\n$6E $F1 $90\n5. Expect positive response:\n\n$62 $F1 $90 $31 $4D $38 $47 $44 $4D $39 $41 $58 $4B $50 $30 $34 $32 $37 $38 $39",
+      "project_variants": [
+        "DCM120",
+        "SCM110",
+        "LMCU100",
+        "RXU01"
+      ],
+      "automation_steps": [
+        {
+          "action": "uds",
+          "title": "Setup: select Extended Session",
+          "request": "10 03",
+          "expected": "50 03 00 32 01 F4"
+        },
+        {
+          "action": "uds",
+          "title": "Write the first example VIN",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+          "expected": "6E F1 90"
+        },
+        {
+          "action": "uds",
+          "title": "Read back the first VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38"
+        },
+        {
+          "action": "uds",
+          "title": "Write the second example VIN",
+          "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+          "expected": "6E F1 90"
+        },
+        {
+          "action": "uds",
+          "title": "Read back the second VIN",
+          "request": "22 F1 90",
+          "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39"
+        }
+      ]
+    },
+    "state": "Approved"
+  },
+  "environment": "SW 01.00.01",
+  "parameters": {},
+  "verdict": "Passed",
+  "detail": "All test steps passed.",
+  "started_at": "2026-12-12T14:10:36.249025+00:00",
+  "finished_at": "2026-12-12T14:10:37.848957+00:00",
+  "connection": {
+    "interface": "slcan",
+    "channel": "COM8",
+    "bitrate": "500000"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "title": "Setup: select Extended Session",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:36.249025+00:00",
+      "finished_at": "2026-12-12T14:10:36.922833+00:00",
+      "request": "10 03",
+      "expected": "50 03 00 32 01 F4",
+      "actual": "50 03 00 32 01 F4",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 2,
+      "title": "Write the first example VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:36.922833+00:00",
+      "finished_at": "2026-12-12T14:10:37.594824+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "expected": "6E F1 90",
+      "actual": "6E F1 90",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 3,
+      "title": "Read back the first VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:37.594824+00:00",
+      "finished_at": "2026-12-12T14:10:37.624480+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 38",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 4,
+      "title": "Write the second example VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:37.624480+00:00",
+      "finished_at": "2026-12-12T14:10:37.794391+00:00",
+      "request": "2E F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "expected": "6E F1 90",
+      "actual": "6E F1 90",
+      "detail": "DCM120 response received."
+    },
+    {
+      "number": 5,
+      "title": "Read back the second VIN",
+      "action": "uds",
+      "status": "Passed",
+      "started_at": "2026-12-12T14:10:37.794391+00:00",
+      "finished_at": "2026-12-12T14:10:37.848957+00:00",
+      "request": "22 F1 90",
+      "expected": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "actual": "62 F1 90 31 4D 38 47 44 4D 39 41 58 4B 50 30 34 32 37 38 39",
+      "detail": "DCM120 response received."
+    }
+  ]
+}
